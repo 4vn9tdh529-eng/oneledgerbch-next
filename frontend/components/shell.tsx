@@ -1,23 +1,41 @@
 'use client';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { LayoutDashboard, BookOpen, ListChecks, FileSpreadsheet, Building2, Settings2, ShieldCheck, ChevronRight, Layers3, ArrowLeftRight } from 'lucide-react';
-const nav = [
+import { LayoutDashboard, FileSpreadsheet, Building2, ShieldCheck, ChevronRight, Layers3, ArrowLeftRight, Landmark, BookOpen, FileText, LogOut } from 'lucide-react';
+type User = {username:string; role:'admin'|'accountant'|'viewer'; entities:string[]};
+const financial = [
+ {url:'/financial-manager/trial-balance',title:'Trial Balance',Icon:Landmark},
+ {url:'/financial-manager/general-ledger',title:'General Ledger',Icon:BookOpen},
+ {url:'/financial-manager/income-statement',title:'Income Statement',Icon:FileText},
+ {url:'/financial-manager/balance-sheet',title:'Balance Sheet',Icon:FileText},
+];
+const mainNav = [
  {url:'/dashboard',title:'Dashboard',Icon:LayoutDashboard},
  {url:'/journal-entries',title:'Journal Entries',Icon:FileSpreadsheet},
- {url:'/financial-manager/trial-balance',title:'Financial Manager',Icon:ListChecks},
- {url:'/general-ledger/10100',title:'General Ledger',Icon:BookOpen},
- {url:'/subsidiaries',title:'Subsidiary Registry',Icon:Building2},
- {url:'/erp-mapping',title:'ERP Mapping',Icon:ArrowLeftRight},
- {url:'/administration',title:'Administration',Icon:ShieldCheck},
+ {url:'/subsidiaries',title:'Subsidiary Registry',Icon:Building2,adminOnly:true},
+ {url:'/chart-of-accounts',title:'Corporate Chart of Accounts',Icon:BookOpen,corporateOnly:true},
+ {url:'/erp-mapping',title:'ERP Mapping',Icon:ArrowLeftRight,adminOnly:true},
+ {url:'/administration',title:'Administration',Icon:ShieldCheck,adminOnly:true},
 ];
-export default function Shell({children}:{children:React.ReactNode}) {
+export default function Shell({children,user}:{children:React.ReactNode,user:User|null}) {
  const path=usePathname();
- const current=nav.find(x=>path.startsWith(x.url)) ?? (path.startsWith('/batches') ? nav[1] : nav[0]);
+ const isFinancial=path.startsWith('/financial-manager') || path.startsWith('/general-ledger/');
+ const current=path.startsWith('/batches') ? 'Journal Entries' : path.startsWith('/financial-manager') ? 'Financial Manager' : (mainNav.find(x=>path.startsWith(x.url))?.title ?? 'Dashboard');
+ const mainLinks = mainNav.filter(item => {
+  if (item.adminOnly) return user?.role === 'admin';
+  if (item.corporateOnly) return user?.role === 'admin' || user?.entities.includes('992580');
+  return true;
+ });
+ const liveAccounting = ['/subsidiaries', '/chart-of-accounts', '/erp-mapping'].includes(path);
  return <div className="app-shell"><aside className="sidebar">
    <div className="brand"><div className="brand-symbol"><Layers3 size={22}/></div><div><div className="brand-title">OneLedger</div><div className="brand-sub">BULLDOG HOLDINGS</div></div></div>
-   <div className="nav-caption">WORKSPACE</div><nav>{nav.map(({url,title,Icon})=><Link className={'nav-item '+(current.url===url?'active':'')} href={url} key={url}><Icon size={17}/><span>{title}</span>{current.url===url&&<ChevronRight size={14} className="nav-end"/>}</Link>)}</nav>
-   <div className="sidebar-bottom"><div className="avatar">OL</div><div><strong>Prototype workspace</strong><small>Not connected to Supabase</small></div><Settings2 size={16}/></div>
- </aside><div className="main-area"><header className="topbar"><span>OneLedger <ChevronRight size={14}/> {current.title}</span><div><span className="environment">DEMO DATA</span><span className="topbar-user">Bulldog Consolidated Holdings</span></div></header><main className="page-container">{children}</main></div>
+   <div className="nav-caption">WORKSPACE</div><nav>
+   {mainLinks.slice(0,2).map(({url,title,Icon})=><Link className={'nav-item '+(path.startsWith(url)?'active':'')} href={url} key={url}><Icon size={17}/><span>{title}</span></Link>)}
+   <Link href="/financial-manager/trial-balance" className={'nav-item '+(isFinancial?'active':'')}><Landmark size={17}/><span>Financial Manager</span>{isFinancial&&<ChevronRight size={14} className="nav-end"/>}</Link>
+   {isFinancial && <div className="subnav">{financial.map(({url,title,Icon})=><Link key={url} href={url} className={'nav-item sub-item '+(path.startsWith(url)?'sub-active':'')}><Icon size={15}/><span>{title}</span></Link>)}</div>}
+   {mainLinks.slice(2).map(({url,title,Icon})=><Link className={'nav-item '+(path.startsWith(url)?'active':'')} href={url} key={url}><Icon size={17}/><span>{title}</span></Link>)}
+   </nav>
+   <div className="sidebar-bottom"><div className="avatar">{user?.username.slice(0,2).toUpperCase() ?? 'OL'}</div><div><strong>{user?.username ?? 'Prototype workspace'}</strong><small>{user ? `${user.role.toUpperCase()} · ${user.entities.length} assigned` : 'Demo data · not connected'}</small></div>{user&&<form action="/api/auth/logout" method="POST"><button title="Sign out" className="logout-button" type="submit"><LogOut size={17}/></button></form>}</div>
+ </aside><div className="main-area"><header className="topbar"><span>OneLedger <ChevronRight size={14}/> {current}</span><div><span className="environment">{user ? (liveAccounting ? 'AUTHENTICATED' : 'AUTHENTICATED · DEMO DATA') : 'DEMO DATA'}</span><span className="topbar-user">Bulldog Consolidated Holdings</span></div></header><main className="page-container">{children}</main></div>
  </div>;
 }

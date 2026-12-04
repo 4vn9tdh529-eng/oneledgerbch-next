@@ -1,0 +1,2 @@
+import Link from 'next/link';
+export default function GeneralLedgerHome() {return <><div className="heading-line"><div><div className="eyebrow">FINANCIAL MANAGER / GENERAL LEDGER</div><h1>General Ledger</h1><p className="muted">Account detail pages open from the Trial Balance balances.</p></div></div><div className="panel" style={{padding:'24px'}}><p>The General Ledger uses the selected subsidiary, period, and account from the report you click.</p><Link className="btn primary" href="/financial-manager/trial-balance">Open Trial Balance</Link></div></>}

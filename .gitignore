@@ -1,29 +1,19 @@
-# Next.js
-node_modules/
-.next/
-out/
-dist/
-*.tsbuildinfo
-
-# Python
-__pycache__/
-*.py[cod]
-.venv/
-venv/
-
-# Credentials
-.env
-.env.*
-!.env.example
-!.env.local.example
-.streamlit/secrets.toml
+**/.env*
+!**/.env.example
+*.env
+.DS_Store
+**/.vercel/
+**/.aws/
+**/certificates/
 *.pem
 *.key
-
-# Local databases
+*.p12
+*.pfx
+*.dump
+**/.venv/
+**/__pycache__/
+**/node_modules/
+**/.next/
 *.db
-*.sqlite
 *.sqlite3
-
-# macOS
-.DS_Store
+.streamlit/secrets.toml

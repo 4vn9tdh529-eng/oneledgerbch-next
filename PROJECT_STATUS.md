@@ -1,0 +1,123 @@
+# OneLedger project status
+
+## Current state
+
+**Phase 4 is complete.** The live migration, restricted writer, and academic seed passed verification. Phase 5, push, and deployment are on hold for personal acceptance.
+
+| Environment | Verified state |
+| --- | --- |
+| Local Next.js and FastAPI | Authentication, administrator employee requests and approvals, recovery workflows, and role and entity checks are implemented. The live Subsidiary Registry loads 50 operating subsidiaries plus Corporate HQ. The live Corporate Chart of Accounts loads 44 accounts. ERP Mapping has four interactive tier views. Approval and history use the isolated database in the Phase 4 preview. Journal Entries, Trial Balance, and General Ledger still use local or demo data. |
+| Live Supabase | The reviewed Phase 3 security migration is applied. RLS is enabled on the 23 application tables and direct public-schema grants for anon, authenticated, and service_role were revoked. The same zero-row publishable-key probes for users, transactions, and subsidiaries changed from HTTP 200 to HTTP 401. All application table row counts matched the verified backup. |
+| Local FastAPI database identity | FastAPI was cut over to the non-elevated oneledger_fastapi login, which inherits oneledger_api. The session signing secret was preserved. The restricted login reads reference data and supports existing account-management queries. Raw ledger access and mapping writes are denied. |
+| Vercel | https://oneledgerbch.vercel.app/dashboard serves the earlier demo build. Public browser checks observed traffic only to the Vercel host. The sign-in and admin employee API routes returned 404. Local changes have not been pushed or deployed. |
+| Streamlit | Retired. Compatibility with its direct Supabase access is no longer required. Preserve the old application, repository, and data. |
+
+### Phase 3 migration and recovery
+
+- PHASE3A2_PART2A_SECURITY_PROPOSED.sql is the exact Phase 3 hardening SQL already applied to live Supabase. Do not rerun it. The filename retains the old roadmap label.
+- PHASE3A2_PART2A_SECURITY_VERIFY.sql contains the read-only grant and role checks. PHASE3A2_PART2A_SECURITY_ROLLBACK_PROPOSED.sql is the tested permission rollback. Use it only with approval. For a connection regression, review switching the backend database URL before restoring broad Data API grants.
+- The pre-migration logical backup is under ~/Library/Application Support/OneLedger Backups/pre-part2a-20261204T003839Z. It is owner-only on the FileVault-protected disk and outside the project. Checksums passed. A socket-only PostgreSQL rehearsal restored and matched 23 tables, 199 rows, 14 sequences, and application grants. The archive includes password-free database role definitions. RECOVERY.txt documents the restoration steps and limitations. Supabase-managed Auth, Storage, and project secrets are outside this application backup.
+- At Phase 3 close, live Supabase had no Phase 4 schema. No employee account or accounting record was changed during the Phase 3 security migration.
+
+## Phase 4 ERP mapping
+
+- The administrator workspace searches and filters the four tiers, checks exact source codes for unmapped status, and previews the current and proposed destinations before approval. The picker searches active corporate account codes and names. Pending mappings are visible at revision zero. Creating or editing a mapping starts a confirmation flow. Approval commits the mapping and creates a revision history event together.
+- FastAPI owns authorization and takes the actor from the validated session. The existing database login reads mappings. The separate backend-only writer invokes the approval function and reads private history. The writer has no direct mapping or audit write grants. The function checks administrator status, locks the destination and existing mapping, and rejects conflicting revisions.
+- Mapping approvals leave posted ledger records intact. Isolated tests compared complete posted rows before and after remapping, including a legacy row with a missing source code. Live posting and reporting are later roadmap items.
+- `PHASE3A2_PART2_PROPOSED.sql` is the SQL applied for Phase 4. `PHASE4_LIVE_COMPATIBILITY.sql` ran read-only against Supabase PostgreSQL 17.11 with the restricted FastAPI login. It verified the tier/source primary key, destination foreign key, column types, non-forced RLS and ownership by `postgres`, gateway restrictions, runtime mapping read-only grants, and unused Phase 4 role and schema names. All four live tiers had zero mappings before the seed. No non-internal mapping triggers or unmapped-account queue were present.
+- The socket-only PostgreSQL 17 rehearsal used a schema-only restore of the verified Phase 3 backup and synthetic records. All 20 backend tests passed, including session permissions, concurrent creates, stale revisions, inactive accounts, atomic rollback for failed audit inserts, history, and posted-row stability. The frontend production build and TypeScript check passed. Chrome exercised all four tiers, pending approval, unmapped lookup, creation, replacement, destination search, revision history, role restrictions, and same-origin enforcement through the compiled application.
+
+### Isolated preview
+
+The temporary loopback preview is at http://127.0.0.1:3005/erp-mapping. Sign in as `phase4admin` with the fixture-only password `oneledger-phase4-fixture-only`. Try Tier 1 and review an existing row or search an exact unused source code under Unmapped to create a mapping. The preview writes to synthetic data in a socket-only local database.
+
+### Academic seed
+
+A read-only inspection confirmed 44 active corporate accounts and no populated ERP source codes in the mapping table, journal lines, imports, or posted transactions. The reviewed seed manifest is `backend/scripts/erp_mapping_seed.csv`. It uses the ERP profiles from the Subsidiary Registry.
+
+| Tier | ERP profile | Demonstration convention | Cash example |
+| --- | --- | --- | --- |
+| 1 | Enterprise Core | Company segment and six-digit natural account | `00-101000` |
+| 2 | Mid-Market Core | Four-digit chart with gaps for additions | `1010` |
+| 3 | Legacy and Small-Scale Core | Fixed-width numeric account with leading zeros | `010010` |
+| 4 | Home-Grown & Obsolete Core | Category mnemonic and sequence | `AST001` |
+
+The isolated preview has 44 seeded approvals and 44 matching creation audit events per tier. A repeat apply recorded zero approvals. The pre-existing fixture approval kept its corporate destination and revision. Seed planner tests passed for coverage, reruns, existing pending and approved codes, collisions, and inactive destinations.
+
+From `backend/`, preview through the approved FastAPI origin with an existing administrator:
+
+    python scripts/seed_erp_mappings.py --api-url http://127.0.0.1:8000 --username ADMIN
+
+The script prompts for the administrator password. After explicit live authorization, migration, and writer configuration, review the preview output and add `--apply` to approve the planned mappings. Existing approved tier/account pairs are skipped. An existing pending source is reused when the selection is unambiguous. The script stops on a source collision or missing destination and verifies coverage afterward. Each write uses the regular approval endpoint and its audit transaction. Rerunning after an interruption skips approvals already recorded.
+
+### Live verification and acceptance
+
+- The verified backup is `~/Library/Application Support/OneLedger Backups/pre-phase4-20261204T011801Z`. The socket-only restore matched 23 tables, 199 rows, 14 sequences, schema, RLS, and effective grants. Restored implicit owner defaults were compared with equivalent explicit owner grants. The read-only live seed preview found 176 creates, 44 per tier.
+- After migration, all 22 non-mapping tables matched the backup by row content, all 14 sequence states matched, and the mapping and audit tables were empty. The writer connected over certificate-verified TLS with function execution and private audit reads. Direct mapping and ledger access and audit writes were denied.
+- All 24 backend tests passed, including the socket-only migration and rollback rehearsal. The Next.js production build and TypeScript check passed.
+- Live local app: https://127.0.0.1:3445/erp-mapping. Sign in with an existing OneLedger administrator. Switch through the four tiers, search for cash, open its revision history, and refresh. The isolated preview on port 3005 accepts fixture edits without affecting the live demonstration.
+
+- Live verification passed with 44 approved mappings per tier, 176 approved mappings overall, and 176 matching creation audit events. All 22 pre-existing non-mapping tables matched the verified backup by row content, and all 14 sequence states matched.
+- The browser check confirmed 44 approved mappings on each tier after refresh and opened matching revision history. The live permission probes and isolated API suite confirmed the administrator approval boundary.
+
+### Live rollout and rollback
+
+1. With explicit approval, capture and verify a fresh application backup and repeat `PHASE4_LIVE_COMPATIBILITY.sql`. Apply `PHASE3A2_PART2_PROPOSED.sql` as the reviewed `postgres` owner and check its commit, revision defaults, function and audit grants, and preserved Phase 3 access.
+2. Provision a dedicated restricted login inheriting only `oneledger_mapping_executor` for feature access. Configure `ONELEDGER_MAPPING_DATABASE_URL` privately in FastAPI. Verify the general login has mapping reads only and the writer can execute approval and read audit history with no direct table writes. Confirm the three Data API roles still have no application access. Preview and run the separately authorized academic seed using an existing administrator. Verify 44 approved corporate destinations per tier. The regular administrator workflow remains available for later changes.
+3. To roll back approval access, stop and drain approval traffic, then run `PHASE4_ERP_MAPPING_ROLLBACK.sql` as the owner. It revokes execution from the writer group and keeps the mappings, revisions, and before-and-after audit records. Restart with the writer configured for history reads if needed. Verify the approval UI is disabled and the API denies writes while existing mappings and history remain readable. A separately approved re-enable can restore only the function execution grant to the same group. A failure before migration commit is handled by PostgreSQL transaction rollback.
+
+To repeat the automated rehearsal, point `ONELEDGER_MAPPING_REHEARSAL_URL` at a fresh local socket-only database named `oneledger_phase4` restored with the Phase 3 schema and grants, with a `phase4_reader` login inheriting `oneledger_api`. Run the backend test suite from `backend/`. The test seeds the records, applies the migration, and verifies the operational rollback. Without the rehearsal URL, the regular suite skips this database test.
+
+## Alpha 1 release readiness
+
+- The local release candidate passed all 24 backend tests, including the isolated migration rehearsal, and both the default Next.js production build from a clean npm install and the Webpack production build. TypeScript passed and npm audit reported zero frontend runtime advisories. Chrome over local HTTPS passed account request, administrator approval, secure session cookies, role restrictions, logout, and persistent ERP history. The browser smoke test used isolated records. The live-backed local application separately confirmed all 176 approvals and matching audits.
+- The two local Supabase logins were verified with certificate validation and narrow grants. The general login reads mappings and the separate writer executes approvals and reads private history. Neither login has direct mapping writes or ledger access.
+- The application folder lacks Git metadata. A disposable checkout of GitHub main at `c0c34e4` was used to review the staged release candidate and available history. The checks found no local credential matches or tracked secret files. The two environment examples contain placeholders. Release branch `alpha-1` is dedicated to the group test.
+- The public Vercel site has trusted TLS and returns HTTP 200 for the demo dashboard. The Alpha login and employee API routes returned HTTP 404. Hosted FastAPI reachability, its effective database login, and the hosting dashboards' production settings still need verification. The local preview on port 3445 uses a self-signed development certificate.
+- After publication is authorized, use a dedicated Alpha release branch and a separate local development branch and database for later phases. Configure a hosted HTTPS FastAPI service with `ONELEDGER_DATABASE_URL`, `ONELEDGER_MAPPING_DATABASE_URL`, and `ONELEDGER_SESSION_SECRET`. Use a certificate path available on the hosting platform. Configure Vercel with the `frontend/` project root and server-only `ONELEDGER_API_URL`. Verify the hosted integration in a preview before promotion and distributing the URL. Exercise approved and pending accounts, role restrictions, secure cookies, and all four ERP tiers from the hosted frontend.
+
+### Alpha 1 hosting configuration
+
+The root `render.yaml` defines a Free web service for branch `alpha-1`, with `backend` as the root, manual deploys, and `/health` for health checks. The startup check requires certificate-verified TLS, the two restricted database roles, and access to mapping approval and history.
+
+In Render, import the Blueprint from branch `alpha-1`. Enter the existing restricted DSNs as `ONELEDGER_DATABASE_URL` and `ONELEDGER_MAPPING_DATABASE_URL`. Render generates `ONELEDGER_SESSION_SECRET` for the hosted service. Replace any workstation `sslrootcert` path in either DSN with `/etc/secrets/supabase-ca.crt`, and add the existing Supabase CA certificate as a Render secret file with that name. Check the service logs for both startup verification messages and confirm HTTPS `/health` returns HTTP 200 and `auth_configured: true`.
+
+Use the Render HTTPS origin as the server-only Vercel `ONELEDGER_API_URL`. Verify the `alpha-1` preview before promoting it and sharing the link. Render and Vercel verification are pending dashboard setup. A production frontend without the backend URL blocks the workspace.
+
+## Files and local development
+
+- Backend routes and gates are in backend/app/main.py, session and entity checks in backend/app/security.py, employee workflows in backend/app/accounts.py, and reference queries in backend/app/accounting.py. HTTP and permission tests are under backend/tests/.
+- Frontend pages are under frontend/app/(workspace)/. Navigation is in frontend/components/shell.tsx. The reference-data client and shared table are frontend/lib/accounting.ts and frontend/components/accounting-table.tsx.
+- The application root is oneledger-1.0 3 within the opened workspace. This local copy had no Git metadata when inspected. Confirm the intended remote and working tree before any future Git operation.
+
+From backend/, use the existing virtual environment or install backend/requirements.txt into a local virtual environment. Load the existing private backend/.env before starting FastAPI. Keep ONELEDGER_DATABASE_URL pointed at the restricted login and preserve ONELEDGER_SESSION_SECRET.
+
+    set -a
+    source .env
+    set +a
+    python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+    python -B -m unittest discover -s tests
+
+From frontend/, keep ONELEDGER_API_URL server-only in the local environment. Use npm ci if locked dependencies need installation.
+
+    npm run dev
+    npm run dev:https
+    npm run lint
+    npm run build -- --webpack
+
+The normal local frontend uses port 3000. Use https://127.0.0.1:3443/login with the trusted local development certificate for Safari. The production build and TypeScript check passed before the database cutover. Chrome passed accounting and employee workflow checks with fixture identities and live reference reads. WebKit and Chrome passed secure-session checks over HTTPS. After cutover, all 19 backend tests passed, local FastAPI returned HTTP 200 on /health, and live read checks passed with the restricted database login. A fresh real-account browser smoke test after cutover remains useful before deployment.
+
+## Roadmap
+
+1. **Phase 1** — Core infrastructure and authentication
+2. **Phase 2** — Employee management and entity permissions
+3. **Phase 3** — Subsidiary Registry, Corporate Chart of Accounts and database security
+4. **Phase 4** — Functional ERP mapping
+5. **Phase 5** — Live Journal Entry Manager
+6. **Phase 6** — CSV importing and validation
+7. **Phase 7** — Live General Ledger
+8. **Phase 8** — Trial Balance
+9. **Phase 9** — Financial statements
+10. **Phase 10** — Corporate consolidation
+11. **Phase 11** — Role-specific UI and performance improvements
+12. **Phase 12** — Final testing and deployment

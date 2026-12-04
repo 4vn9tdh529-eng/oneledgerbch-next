@@ -1,3 +1,7 @@
+# OneLedger 1.0 — Phase 2B (login integration)
+
+**Start with `README_PHASE2B.md` for the live login setup.**
+
 # OneLedger 1.0 — Next.js + FastAPI migration starter
 
 **Phase 1: running UI and genuine page navigation.** This is a separate web app, not an upgrade to `main.py`.

@@ -1,22 +1,258 @@
-"""Secure-by-default API foundation. No database credentials or live financial routes yet."""
-import os
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
+"""OneLedger authentication gateway — existing Postgres users; read-only in this phase."""
+from typing import Annotated
+import hashlib
+import logging
+import psycopg
+from .limiter import check_and_record
+from fastapi import FastAPI, Depends, HTTPException, Path, Query, Request, Response
+from pydantic import BaseModel, Field
+from . import accounting, accounts, mappings
+from .security import authenticate, get_identity, config_ready, InvalidConfiguration, access_for_identity
 
-app = FastAPI(title="OneLedger API", version="1.0.0-alpha.1", docs_url=None, redoc_url=None)
-allowed = os.environ.get("ONELEDGER_ALLOWED_ORIGINS", "http://localhost:3000").split(",")
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[origin.strip() for origin in allowed if origin.strip()],
-    allow_credentials=False,
-    allow_methods=["GET"],
-    allow_headers=["Content-Type"],
-)
+logger = logging.getLogger(__name__)
 
-@app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok", "service": "oneledger-api", "mode": "scaffold-only"}
+app = FastAPI(title='OneLedger API', version='1.0.0-alpha.2', docs_url=None, redoc_url=None)
 
-@app.get("/api/v1/status")
-def status() -> dict[str, str | bool]:
-    return {"version": "1.0.0-alpha.1", "database_connected": False, "posting_enabled": False}
+class LoginRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=100)
+    password: str = Field(min_length=1, max_length=512)
+
+@app.get('/health')
+def health():
+    return {'status':'ok','service':'oneledger-api','auth_configured': config_ready()}
+
+@app.get('/api/v1/status')
+def status():
+    return {'version':'1.0.0-alpha.2','auth_configured':config_ready(),'posting_enabled':False}
+
+@app.post('/api/v1/auth/login')
+def login(payload:LoginRequest, request:Request):
+    # No trust in arbitrary X-Forwarded-For values sent by clients.
+    origin_ip = request.client.host if request.client else 'unknown'
+    user_key = hashlib.sha256(payload.username.strip().lower().encode('utf-8')).hexdigest()
+    retry = check_and_record('user:' + user_key, 'ip:' + origin_ip)
+    if retry:
+        raise HTTPException(status_code=429, detail='Too many attempts. Try again later.',
+                            headers={'Retry-After': str(retry)})
+    try:
+        token=authenticate(payload.username,payload.password)
+    except InvalidConfiguration:
+        raise HTTPException(status_code=503,detail='Authentication unavailable')
+    except Exception:
+        logger.exception('Login database request failed')
+        raise HTTPException(status_code=503,detail='Authentication unavailable')
+    if token is None:
+        raise HTTPException(status_code=401,detail='Invalid credentials or account not approved')
+    return {'access_token':token,'token_type':'bearer','expires_in':28800}
+
+@app.get('/api/v1/auth/me')
+def me(request:Request):
+    authorization=request.headers.get('authorization','')
+    if not authorization.startswith('Bearer '):
+        raise HTTPException(status_code=401,detail='Authentication required')
+    try:
+        identity=get_identity(authorization[7:])
+    except InvalidConfiguration:
+        raise HTTPException(status_code=503,detail='Authentication unavailable')
+    except Exception:
+        logger.exception('Identity lookup failed')
+        raise HTTPException(status_code=503,detail='Authentication unavailable')
+    if identity is None:
+        raise HTTPException(status_code=401,detail='Session expired or invalid')
+    return identity
+
+
+# All protected API routes must derive identity from an authenticated token,
+# never a username/role/entity supplied by the browser.
+def current_identity(request: Request):
+    authorization=request.headers.get('authorization','')
+    if not authorization.startswith('Bearer '):
+        raise HTTPException(status_code=401,detail='Authentication required')
+    try:
+        identity=get_identity(authorization[7:])
+    except InvalidConfiguration:
+        raise HTTPException(status_code=503,detail='Authentication unavailable')
+    except Exception:
+        logger.exception('Protected identity lookup failed')
+        raise HTTPException(status_code=503,detail='Authentication unavailable')
+    if identity is None:
+        raise HTTPException(status_code=401,detail='Session expired or invalid')
+    return identity
+
+@app.get('/api/v1/access/me')
+def access_me(identity=Depends(current_identity)):
+    # Do not include any financial data or password information.
+    return {'username':identity['username'],'role':identity['role'],
+            'entities':identity['entities'],
+            'can_manage_users':identity['role']=='admin',
+            'can_post_journals':identity['role'] in ('admin','accountant')}
+
+@app.get('/api/v1/access/entities/{entity_id}')
+def access_entity(entity_id: str, action: str='read', identity=Depends(current_identity)):
+    if action not in ('read','write'):
+        raise HTTPException(status_code=422,detail='Action must be read or write')
+    # Deny without revealing whether a forbidden entity has records.
+    if not access_for_identity(identity,entity_id,write=action=='write'):
+        raise HTTPException(status_code=403,detail='No access to this entity')
+    return {'entity_id':entity_id,'authorized':True,'action':action}
+
+@app.get('/api/v1/admin/access-status')
+def admin_access_status(identity=Depends(current_identity)):
+    if identity['role']!='admin':
+        raise HTTPException(status_code=403,detail='Administrator required')
+    return {'authorized':True,'status':'ready','note':'Live administrative mutation not enabled'}
+
+
+# Employee onboarding / recovery. All mutation endpoints use the existing
+# Postgres DB and server-derived identity; no browser-supplied admin roles.
+class AccountRequest(BaseModel):
+    full_name: str = Field(min_length=1,max_length=150)
+    username: str = Field(min_length=3,max_length=50)
+    email: str = Field(min_length=3,max_length=200)
+    password: str = Field(min_length=12,max_length=512)
+
+class RecoveryRequest(BaseModel):
+    email: str = Field(min_length=3,max_length=200)
+    username_hint: str = Field(default='',max_length=100)
+
+class ResetRequest(BaseModel):
+    token: str = Field(min_length=20,max_length=256)
+    new_password: str = Field(min_length=12,max_length=512)
+
+class EmployeeDecision(BaseModel):
+    username: str
+    role: str = 'viewer'
+    entities: list[str] = Field(default_factory=list)
+    decision: str
+
+class EmployeePermissions(BaseModel):
+    username: str
+    role: str
+    entities: list[str]
+
+class IssueReset(BaseModel):
+    request_id: int
+    username: str
+
+
+def admin_only(identity):
+    if identity['role']!='admin':
+        raise HTTPException(status_code=403,detail='Administrator required')
+    return identity
+
+
+def account_action(fn,*args):
+    try:
+        return fn(*args)
+    except ValueError as exc:
+        raise HTTPException(status_code=400,detail=str(exc))
+    except InvalidConfiguration:
+        raise HTTPException(status_code=503,detail='Database configuration unavailable')
+    except Exception:
+        logger.exception('Account management operation failed')
+        raise HTTPException(status_code=503,detail='Account service unavailable')
+
+@app.post('/api/v1/accounts/request',status_code=202)
+def request_new_account(payload:AccountRequest,request:Request):
+    origin_ip=request.client.host if request.client else 'unknown'
+    retry=check_and_record('ip:'+origin_ip)
+    if retry:raise HTTPException(status_code=429,detail='Please try again later')
+    return account_action(accounts.request_account,payload.full_name,payload.username,payload.email,payload.password)
+
+@app.post('/api/v1/accounts/recovery',status_code=202)
+def request_account_recovery(payload:RecoveryRequest,request:Request):
+    origin_ip=request.client.host if request.client else 'unknown'
+    retry=check_and_record('ip:'+origin_ip)
+    if retry:raise HTTPException(status_code=429,detail='Please try again later')
+    return account_action(accounts.request_recovery,payload.email,payload.username_hint)
+
+@app.post('/api/v1/accounts/reset')
+def account_password_reset(payload:ResetRequest,request:Request):
+    origin_ip=request.client.host if request.client else 'unknown'
+    retry=check_and_record('ip:'+origin_ip)
+    if retry:raise HTTPException(status_code=429,detail='Please try again later')
+    return account_action(accounts.reset_password,payload.token,payload.new_password)
+
+@app.get('/api/v1/admin/employees')
+def employees(identity=Depends(current_identity)):
+    admin_only(identity)
+    return {'employees':account_action(accounts.list_employees)}
+
+@app.post('/api/v1/admin/employees/decision')
+def decide_employee(payload:EmployeeDecision,identity=Depends(current_identity)):
+    admin_only(identity)
+    return account_action(accounts.approve,identity['username'],payload.username,payload.role,payload.entities,payload.decision)
+
+@app.post('/api/v1/admin/employees/permissions')
+def set_employee_permissions(payload:EmployeePermissions,identity=Depends(current_identity)):
+    admin_only(identity)
+    return account_action(accounts.update_employee,identity['username'],payload.username,payload.role,payload.entities)
+
+@app.get('/api/v1/admin/recoveries')
+def list_recoveries(identity=Depends(current_identity)):
+    admin_only(identity)
+    return {'requests':account_action(accounts.recovery_requests)}
+
+@app.post('/api/v1/admin/recoveries/issue')
+def issue_reset(payload:IssueReset,identity=Depends(current_identity)):
+    admin_only(identity)
+    return account_action(accounts.issue_recovery,identity['username'],payload.request_id,payload.username)
+
+
+def accounting_read(query, *args):
+    try:
+        return query(*args)
+    except InvalidConfiguration:
+        raise HTTPException(status_code=503, detail='Accounting service unavailable')
+    except Exception as exc:
+        logger.error('Accounting read failed (%s)', type(exc).__name__)
+        raise HTTPException(status_code=503, detail='Accounting service unavailable')
+
+
+@app.get('/api/v1/accounting/subsidiaries', response_model=list[accounting.Subsidiary])
+def subsidiary_registry(identity=Depends(current_identity)):
+    admin_only(identity)
+    return accounting_read(accounting.list_subsidiaries)
+
+
+@app.get('/api/v1/accounting/corporate-accounts', response_model=list[accounting.CorporateAccount])
+def corporate_accounts(identity=Depends(current_identity)):
+    if not access_for_identity(identity, '992580'):
+        raise HTTPException(status_code=403, detail='Corporate access required')
+    return accounting_read(accounting.list_corporate_accounts)
+
+
+@app.get('/api/v1/admin/erp-mappings/{tier}', response_model=accounting.MappingTier)
+def erp_mappings(tier: Annotated[int, Path(ge=1, le=4)], response: Response, identity=Depends(current_identity)):
+    admin_only(identity)
+    response.headers['Cache-Control'] = 'no-store'
+    return accounting_read(mappings.list_mappings, tier)
+
+
+@app.post('/api/v1/admin/erp-mappings/{tier}/approvals', response_model=mappings.ApprovalResult)
+def approve_mapping(tier: Annotated[int, Path(ge=1, le=4)], payload: mappings.Approval,
+                    response: Response, identity=Depends(current_identity)):
+    admin_only(identity)
+    response.headers['Cache-Control'] = 'no-store'
+    try:
+        return mappings.approve(tier, payload, identity['username'])
+    except psycopg.Error as exc:
+        if exc.sqlstate == 'OL409':
+            raise HTTPException(status_code=409, detail='Mapping changed. Reload before approving.')
+        if exc.sqlstate in ('22023', '22021'):
+            raise HTTPException(status_code=422, detail='Enter a valid source code and select an active corporate account.')
+        if exc.sqlstate == '42501':
+            raise HTTPException(status_code=403, detail='Mapping approval permission denied.')
+        logger.error('Mapping approval failed (%s)', type(exc).__name__)
+    except InvalidConfiguration:
+        pass
+    raise HTTPException(status_code=503, detail='Mapping approvals are unavailable.')
+
+
+@app.get('/api/v1/admin/erp-mappings/{tier}/history', response_model=list[mappings.HistoryEvent])
+def mapping_history(tier: Annotated[int, Path(ge=1, le=4)],
+                    source_code: Annotated[str, Query(min_length=1, max_length=128)],
+                    response: Response, identity=Depends(current_identity)):
+    admin_only(identity)
+    response.headers['Cache-Control'] = 'no-store'
+    return accounting_read(mappings.history, tier, source_code)

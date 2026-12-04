@@ -4,3 +4,6 @@ node_modules/
 !.env.example
 *.log
 *.tsbuildinfo
+.node_modules-cloud-backup/
+.next-cloud-backup/
+certificates/
