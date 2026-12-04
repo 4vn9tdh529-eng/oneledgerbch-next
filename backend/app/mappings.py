@@ -84,7 +84,7 @@ def writer_db():
     url = os.getenv('ONELEDGER_MAPPING_DATABASE_URL')
     if not url:
         raise InvalidConfiguration('Mapping writer is unavailable')
-    return psycopg.connect(url, row_factory=dict_row, connect_timeout=10)
+    return psycopg.connect(url, row_factory=dict_row, connect_timeout=10, prepare_threshold=None)
 
 
 def approve(tier: int, payload: Approval, actor: str):

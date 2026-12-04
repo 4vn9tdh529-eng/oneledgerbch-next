@@ -57,7 +57,7 @@ def _load_user(c,username):
 def authenticate(username,password):
     url,secret=_config()
     # Always do expensive hash work to reduce user existence timing leakage.
-    with psycopg.connect(url,row_factory=dict_row,connect_timeout=10) as c:
+    with psycopg.connect(url, row_factory=dict_row, connect_timeout=10, prepare_threshold=None) as c:
         user=_load_user(c,username.strip())
     salt=_password_bytes(user['salt']) if user else b'\0'*16
     expected=_password_bytes(user['password_hash']) if user else b'\0'*32
@@ -70,7 +70,7 @@ def get_identity(token):
     verified=_verify_token(token,secret)
     if verified is None:return None
     username, fingerprint=verified
-    with psycopg.connect(url,row_factory=dict_row,connect_timeout=10) as c:
+    with psycopg.connect(url, row_factory=dict_row, connect_timeout=10, prepare_threshold=None) as c:
         user=_load_user(c,username)
         if not user or user['status']!='approved' or _fingerprint(_password_bytes(user['password_hash']))!=fingerprint:return None
         access=c.execute('SELECT entity_id FROM entity_access WHERE username=%s ORDER BY entity_id',(username,)).fetchall()

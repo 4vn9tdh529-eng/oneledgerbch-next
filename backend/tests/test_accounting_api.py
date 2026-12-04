@@ -15,7 +15,8 @@ PATHS = (
 )
 
 
-async def request(path, authenticated=True, method='GET', query=b'', extra_headers=(), payload=None):
+async def request(path, authenticated=True, method='GET', query=b'', extra_headers=(), payload=None,
+                  client=('127.0.0.1', 54321)):
     messages = []
 
     async def receive():
@@ -30,7 +31,7 @@ async def request(path, authenticated=True, method='GET', query=b'', extra_heade
     await main.app({
         'type': 'http', 'asgi': {'version': '3.0'}, 'http_version': '1.1',
         'scheme': 'http', 'method': method, 'path': path, 'root_path': '',
-        'query_string': query, 'headers': [*headers, *extra_headers], 'client': ('127.0.0.1', 54321),
+        'query_string': query, 'headers': [*headers, *extra_headers], 'client': client,
     }, receive, send)
     return messages[0]['status'], json.loads(messages[1]['body'])
 

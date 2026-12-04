@@ -21,7 +21,7 @@ RECOVERY_TTL_MINUTES = 30
 
 def db():
     url, _ = _config()
-    return psycopg.connect(url, row_factory=dict_row, connect_timeout=10)
+    return psycopg.connect(url, row_factory=dict_row, connect_timeout=10, prepare_threshold=None)
 
 
 def initialize():
