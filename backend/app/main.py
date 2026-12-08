@@ -280,3 +280,57 @@ def journal_account_catalog(response: Response, identity=Depends(current_identit
         raise HTTPException(status_code=403, detail='Journal access required')
     response.headers['Cache-Control'] = 'no-store'
     return accounting_read(accounting.journal_catalog, identity)
+
+
+# Phase 5: draft-only persistence, disabled unless explicitly configured.
+from uuid import UUID
+from . import journal_drafts
+from .draft_models import DraftSave, DraftDiscard, ENTITY as DRAFT_ENTITY
+
+
+def draft_gate(identity, entity, *, write=False):
+    if entity == '509000' or not access_for_identity(identity, entity, write=write):
+        raise HTTPException(status_code=403, detail='No access to this draft entity')
+    if not journal_drafts.enabled():
+        raise HTTPException(status_code=503, detail='Persistent drafts are not enabled')
+
+
+def draft_operation(fn, *args):
+    try:
+        return fn(*args)
+    except psycopg.Error as exc:
+        if exc.sqlstate == 'OL409':
+            raise HTTPException(status_code=409, detail='Draft changed. Reload the saved version before editing.')
+        if exc.sqlstate == '42501':
+            raise HTTPException(status_code=403, detail='Draft not accessible')
+        if exc.sqlstate in ('22023','22007','22008','22021','22P02'):
+            raise HTTPException(status_code=422, detail='Check the draft fields and available accounts.')
+        logger.error('Draft operation failed (%s)', type(exc).__name__)
+    except InvalidConfiguration:
+        pass
+    raise HTTPException(status_code=503, detail='Persistent drafts unavailable')
+
+
+@app.get('/api/v1/accounting/journal-drafts')
+def read_journal_drafts(response: Response, entity: Annotated[str, Query(pattern=DRAFT_ENTITY)],
+                        draft_key: UUID | None = None, identity=Depends(current_identity)):
+    draft_gate(identity, entity)
+    response.headers['Cache-Control'] = 'no-store'
+    rows = draft_operation(journal_drafts.read, identity['username'], entity, draft_key)
+    if draft_key is not None and not rows:
+        raise HTTPException(status_code=404, detail='Draft not found')
+    return {'drafts': rows}
+
+
+@app.post('/api/v1/accounting/journal-drafts')
+def save_journal_draft(payload: DraftSave, response: Response, identity=Depends(current_identity)):
+    draft_gate(identity, payload.entity, write=True)
+    response.headers['Cache-Control'] = 'no-store'
+    return draft_operation(journal_drafts.save, identity['username'], payload)
+
+
+@app.post('/api/v1/accounting/journal-drafts/discard')
+def discard_journal_draft(payload: DraftDiscard, response: Response, identity=Depends(current_identity)):
+    draft_gate(identity, payload.entity, write=True)
+    response.headers['Cache-Control'] = 'no-store'
+    return draft_operation(journal_drafts.discard, identity['username'], payload)

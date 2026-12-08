@@ -52,3 +52,6 @@ Supabase connected. Read-only catalog inspection completed for relevant accounti
 
 ## Implementation increment 2 — entity-specific reference catalog
 Read-only GET /api/v1/accounting/journal-catalog uses the existing authenticated identity and access_for_identity, read-only repeatable-read transaction, registry-based tier resolution and active approved codes. Frontend reads through server-side authenticated reference client, uses a single authorized posting entity, dropdown account codes and derived descriptions. Local-only balanced draft save remains, with a new per-user/entity/catalog key; existing v1 browser drafts are not imported. Five mocked DB catalog tests passed; ASGI tests and full frontend build not yet run. No migration or deployment. Next: isolated draft storage and review workflow.
+
+## Implementation increment 3 — persistent draft backend
+See PHASE5_DRAFT_STORAGE.md, PHASE5_DRAFT_STORAGE_PROPOSED.sql and PHASE5_DRAFT_STORAGE_ROLLBACK.sql. Feature-gated FastAPI draft routes and strict request contracts added. Nine isolated model tests passed; SQL and API integration still unverified. No live database changes or deployment. UI and isolated rehearsal remain outstanding.
