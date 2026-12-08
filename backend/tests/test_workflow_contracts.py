@@ -30,15 +30,21 @@ class WorkflowContractTests(unittest.TestCase):
                 self.action(action='request_post',counterparty=cp)
 
     def test_counterparty_not_overridden(self):
-        for action in ['post','approve','reject','reopen']:
+        for action in ['post','approve','reject','reopen','comment']:
             with self.subTest(action=action),self.assertRaises(ValidationError):
                 self.action(action=action,counterparty='509024',comment='review')
 
     def test_required_comment(self):
-        for action in ['approve','reject','reopen']:
+        for action in ['approve','reject','reopen','comment']:
             self.action(action=action,comment='Reason')
             with self.subTest(action=action),self.assertRaises(ValidationError):
                 self.action(action=action,comment=' ')
+
+    def test_standalone_comment(self):
+        self.assertEqual(self.action(action='comment',comment='Check source invoice').comment,'Check source invoice')
+        for comment in ['', '\t\n', 'x'*2001, '\x00']:
+            with self.subTest(comment=comment),self.assertRaises(ValidationError):
+                self.action(action='comment',comment=comment)
 
     def test_identity_and_revision(self):
         for fields in [dict(actor='admin'),dict(role='admin'),dict(expected_revision=True),dict(expected_revision=0),dict(entity='509000'),dict(action='delete'),dict(comment='\x00')]:

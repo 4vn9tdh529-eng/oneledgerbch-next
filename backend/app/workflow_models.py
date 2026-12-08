@@ -9,7 +9,7 @@ class JournalAction(BaseModel):
     entity: StrictStr = Field(pattern=ENTITY)
     draft_key: UUID
     expected_revision: StrictInt = Field(ge=1,le=2147483646)
-    action: Literal['submit','approve','reject','reopen','post','request_post']
+    action: Literal['submit','approve','reject','reopen','post','request_post','comment']
     counterparty: StrictStr | None = Field(default=None,pattern=ENTITY)
     comment: StrictStr = Field(default='',max_length=2000)
 
@@ -25,7 +25,7 @@ class JournalAction(BaseModel):
                 raise ValueError('Choose another valid counterparty')
         elif self.counterparty is not None:
             raise ValueError('Counterparty can only be set at submission')
-        if self.action in ('approve','reject','reopen') and not self.comment.strip():
+        if self.action in ('approve','reject','reopen','comment') and not self.comment.strip():
             raise ValueError('A comment is required')
         return self
 
