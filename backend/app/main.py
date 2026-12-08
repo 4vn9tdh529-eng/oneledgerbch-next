@@ -565,3 +565,27 @@ def import_reversal(payload:ImportReversal,response:Response,identity=Depends(cu
         raise HTTPException(status_code=403,detail='Corporate reversal permission required')
     response.headers['Cache-Control']='no-store'
     return import_operation(import_workflow.reverse,identity['username'],payload.entity,payload.batch_id,payload.transaction_id,payload.new_key,payload.reversal_date)
+
+from . import journal_search
+
+@app.get('/api/v1/accounting/journal-search')
+def search_journals(response:Response,entity:Annotated[str|None,Query(pattern=DRAFT_ENTITY)]=None,
+ batch:Annotated[int|None,Query(ge=1,le=2147483647)]=None,
+ creator:Annotated[str|None,Query(min_length=1,max_length=100)]=None,
+ period:Annotated[str|None,Query(pattern=r'^[0-9]{4}-(0[1-9]|1[0-2])$')]=None,
+ status:Literal['draft','rejected','blocked','pending_review','approved','partial','posted','dismissed']|None=None,
+ transaction:Annotated[str|None,Query(min_length=1,max_length=128)]=None,
+ edit:bool=False,offset:Annotated[int,Query(ge=0,le=10000000)]=0,limit:Annotated[int,Query(ge=10,le=100)]=10,
+ identity=Depends(current_identity)):
+    if entity is not None and not access_for_identity(identity,entity):
+        raise HTTPException(status_code=403,detail='Entity not accessible')
+    response.headers['Cache-Control']='no-store'
+    return import_operation(journal_search.search,identity['username'],entity,batch,creator,period,status,transaction,edit,offset,limit)
+
+@app.get('/api/v1/accounting/journal-lookup')
+def lookup_journal(response:Response,entity:Annotated[str,Query(pattern=DRAFT_ENTITY)],
+ kind:Literal['journal','import'],batch:Annotated[int,Query(ge=1,le=2147483647)],identity=Depends(current_identity)):
+    if not access_for_identity(identity,entity):
+        raise HTTPException(status_code=403,detail='Entity not accessible')
+    response.headers['Cache-Control']='no-store'
+    return import_operation(journal_search.lookup,identity['username'],entity,kind,batch)
