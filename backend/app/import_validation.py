@@ -120,7 +120,7 @@ def validate_csv(raw: bytes, *, entity: str, month: str,
             if flag=='1' or cp or (mapped and mapped.intercompany):
                 needs_review = True
                 row['intercompany'] = True
-                normalized = cp.strip().upper()
+                normalized = cp.strip(' ').upper()
                 resolved = normalized if ENTITY.fullmatch(normalized) else partner_aliases.get(normalized)
                 if not resolved or resolved==entity or resolved not in registry:
                     issue('invalid_counterparty')

@@ -9,12 +9,22 @@ def stage(identity,entity,period,filename,raw):
         return c.execute('SELECT oneledger_import_private.stage(%s,%s,%s,%s,%s,%s) AS result',
             (identity['username'],entity,period,filename,raw,Jsonb(snapshot))).fetchone()['result']
 
-def read(actor,entity,batch):
+def read(actor,entity,batch,offset=0):
     with db() as c:
         c.execute('SET TRANSACTION READ ONLY')
-        return c.execute('SELECT oneledger_import_private.read_batches(%s,%s,%s) AS result',(actor,entity,batch)).fetchone()['result']
+        return c.execute('SELECT oneledger_import_private.read_batches(%s,%s,%s,%s) AS result',(actor,entity,batch,offset)).fetchone()['result']
 
-def act(actor,entity,batch,revision,action,comment):
+def act(actor,entity,batch,revision,action,comment,group=None):
     with db() as c:
-        return c.execute('SELECT oneledger_import_private.act(%s,%s,%s,%s,%s,%s) AS result',
-          (actor,entity,batch,revision,action,comment)).fetchone()['result']
+        return c.execute('SELECT oneledger_import_private.act(%s,%s,%s,%s,%s,%s,%s) AS result',
+          (actor,entity,batch,revision,action,comment,group)).fetchone()['result']
+
+def review_count(actor):
+    with db() as c:
+        c.execute('SET TRANSACTION READ ONLY')
+        return c.execute('SELECT oneledger_import_private.review_count(%s) AS result',(actor,)).fetchone()['result']
+
+def source(actor,entity,batch,offset):
+    with db() as c:
+        c.execute('SET TRANSACTION READ ONLY')
+        return c.execute('SELECT oneledger_import_private.source_batch(%s,%s,%s,%s) AS result',(actor,entity,batch,offset)).fetchone()['result']

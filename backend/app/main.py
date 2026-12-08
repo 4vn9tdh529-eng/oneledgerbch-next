@@ -350,7 +350,7 @@ async def csv_import_preview(request: Request, response: Response,
     entity: Annotated[str,Query(pattern=DRAFT_ENTITY)],
     period: Annotated[str,Query(pattern=r'^[0-9]{4}-(0[1-9]|1[0-2])$')],
     filename: Annotated[str | None,Query(min_length=1,max_length=255)]=None,identity=Depends(current_identity)):
-    if entity=='992580' or not access_for_identity(identity,entity,write=True):
+    if not access_for_identity(identity,entity,write=True):
         raise HTTPException(status_code=403,detail='Import entity not accessible')
     if os.getenv('ONELEDGER_IMPORT_PREVIEW')!='1':
         raise HTTPException(status_code=503,detail='CSV preview is not enabled')
@@ -425,7 +425,11 @@ def journal_review_count(response: Response, identity=Depends(current_identity))
     if not journal_workflow.enabled():
         raise HTTPException(status_code=503,detail='Journal workflow is not enabled')
     response.headers['Cache-Control']='no-store'
-    return draft_operation(journal_workflow.review_count,identity['username'])
+    result=draft_operation(journal_workflow.review_count,identity['username'])
+    if os.getenv('ONELEDGER_IMPORT_WORKFLOW')=='1':
+        imports=import_operation(import_workflow.review_count,identity['username'])
+        result={**result,'journal_count':result['count'],'import_count':imports,'count':result['count']+imports}
+    return result
 
 @app.get('/api/v1/accounting/journal-workflow/partners')
 def journal_partner_catalog(response: Response, entity: Annotated[str,Query(pattern=DRAFT_ENTITY)],identity=Depends(current_identity)):
@@ -493,11 +497,12 @@ class ImportAction(BaseModel):
     entity: StrictStr=Field(pattern=DRAFT_ENTITY)
     batch_id: StrictInt=Field(ge=1,le=2147483647)
     revision: StrictInt=Field(ge=1,le=2147483646)
-    action: Literal['request_post','approve','reject','post']
+    action: Literal['request_post','approve','reject','post','dismiss']
+    group_no: StrictInt | None=Field(default=None,ge=1,le=5000)
     comment: StrictStr=Field(default='',max_length=2000)
 
 def import_gate(identity,entity,write=False):
-    if entity=='992580' or not access_for_identity(identity,entity,write=write):
+    if entity=='509000' or not access_for_identity(identity,entity,write=write):
         raise HTTPException(status_code=403,detail='Import not accessible')
     if os.getenv('ONELEDGER_IMPORT_WORKFLOW')!='1':
         raise HTTPException(status_code=503,detail='Import workflow disabled')
@@ -519,10 +524,11 @@ def import_operation(fn,*args):
 
 @app.get('/api/v1/accounting/import-batches')
 def import_batches(response:Response,entity:Annotated[str,Query(pattern=DRAFT_ENTITY)],
- batch:Annotated[int | None,Query(ge=1,le=2147483647)]=None,identity=Depends(current_identity)):
+ batch:Annotated[int | None,Query(ge=1,le=2147483647)]=None,
+ offset:Annotated[int,Query(ge=0,le=10000000)]=0,identity=Depends(current_identity)):
     import_gate(identity,entity)
     response.headers['Cache-Control']='no-store'
-    return {'batches':import_operation(import_workflow.read,identity['username'],entity,batch)}
+    return {'batches':import_operation(import_workflow.read,identity['username'],entity,batch,offset)}
 
 @app.post('/api/v1/accounting/import-batches')
 def import_action(payload:ImportAction,response:Response,identity=Depends(current_identity)):
@@ -530,4 +536,11 @@ def import_action(payload:ImportAction,response:Response,identity=Depends(curren
     response.headers['Cache-Control']='no-store'
     if '\x00' in payload.comment:
         raise HTTPException(status_code=422,detail='Invalid comment')
-    return import_operation(import_workflow.act,identity['username'],payload.entity,payload.batch_id,payload.revision,payload.action,payload.comment)
+    return import_operation(import_workflow.act,identity['username'],payload.entity,payload.batch_id,payload.revision,payload.action,payload.comment,payload.group_no)
+
+@app.get('/api/v1/accounting/import-source')
+def import_source(response:Response,entity:Annotated[str,Query(pattern=DRAFT_ENTITY)],batch:Annotated[int,Query(ge=1,le=2147483647)],
+ offset:Annotated[int,Query(ge=0,le=10000000)]=0,identity=Depends(current_identity)):
+    import_gate(identity,entity)
+    response.headers['Cache-Control']='no-store'
+    return import_operation(import_workflow.source,identity['username'],entity,batch,offset)
