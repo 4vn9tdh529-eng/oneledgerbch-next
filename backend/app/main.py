@@ -343,15 +343,14 @@ def discard_journal_draft(payload: DraftDiscard, response: Response, identity=De
 from . import journal_workflow
 from .workflow_models import JournalAction, PartnerAlias
 from . import ledger_reporting, import_preview, import_workflow
-from .import_validation import ImportFormatError, MAX_BYTES as MAX_CSV_BYTES
+from .import_validation import ImportFormatError, derive_import_entity, MAX_BYTES as MAX_CSV_BYTES
 
 @app.post('/api/v1/accounting/import-preview')
 async def csv_import_preview(request: Request, response: Response,
-    entity: Annotated[str,Query(pattern=DRAFT_ENTITY)],
     period: Annotated[str,Query(pattern=r'^[0-9]{4}-(0[1-9]|1[0-2])$')],
-    filename: Annotated[str | None,Query(min_length=1,max_length=255)]=None,identity=Depends(current_identity)):
-    if not access_for_identity(identity,entity,write=True):
-        raise HTTPException(status_code=403,detail='Import entity not accessible')
+    filename: Annotated[str | None,Query(min_length=1,max_length=255)]=None,
+    entity: Annotated[str | None,Query(pattern=DRAFT_ENTITY)]=None,identity=Depends(current_identity)):
+    # A legacy query entity is accepted only as an assertion, never as the source of scope.
     if os.getenv('ONELEDGER_IMPORT_PREVIEW')!='1':
         raise HTTPException(status_code=503,detail='CSV preview is not enabled')
     if request.headers.get('content-type','').split(';',1)[0].strip().lower()!='text/csv':
@@ -368,6 +367,12 @@ async def csv_import_preview(request: Request, response: Response,
         raw.extend(chunk)
     from starlette.concurrency import run_in_threadpool
     try:
+        derived=await run_in_threadpool(derive_import_entity,bytes(raw))
+        if entity is not None and entity!=derived:
+            raise ImportFormatError('Selected entity does not match CSV')
+        entity=derived
+        if not access_for_identity(identity,entity,write=True):
+            raise PermissionError('Import entity not accessible')
         if filename is not None:
             if os.getenv('ONELEDGER_IMPORT_WORKFLOW')!='1':
                 raise HTTPException(status_code=503,detail='Import staging is not enabled')

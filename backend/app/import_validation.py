@@ -145,3 +145,29 @@ def validate_csv(raw: bytes, *, entity: str, month: str,
             'transaction_count': len(groups),
             'review_transaction_count': sum(any(r['intercompany'] for r in group) for group in groups.values()),
             'requires_review': needs_review, 'validation_passed': not issues}
+
+def derive_import_entity(raw: bytes) -> str:
+    """Resolve exactly one explicit entity from every physical CSV record.
+    No caller-selected entity, no implicit default, no mixed-entity files.
+    """
+    if not raw or len(raw)>MAX_BYTES or b'\x00' in raw:
+        raise ImportFormatError('Empty, oversized or invalid file')
+    try:
+        reader=csv.reader(io.StringIO(raw.decode('utf-8-sig'),newline=''),strict=True)
+        header=next(reader)
+        if len(set(header))!=len(header) or 'subsidiary_id' not in header:
+            raise ImportFormatError('CSV requires a subsidiary_id column')
+        idx=header.index('subsidiary_id')
+        entity=None
+        for n,row in enumerate(reader,1):
+            if n>MAX_ROWS or len(row)!=len(header):
+                raise ImportFormatError('Invalid CSV row count or structure')
+            code=row[idx]
+            if not ENTITY.fullmatch(code) or (entity is not None and entity!=code):
+                raise ImportFormatError('Every CSV line must contain the same valid posting entity ID')
+            entity=code
+        if entity is None:
+            raise ImportFormatError('No transaction rows')
+        return entity
+    except (UnicodeError,csv.Error,StopIteration) as exc:
+        raise ImportFormatError('Malformed UTF-8 CSV') from exc
