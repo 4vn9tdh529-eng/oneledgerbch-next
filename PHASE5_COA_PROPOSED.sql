@@ -1,5 +1,6 @@
 -- PROPOSED ONLY: after the draft and workflow migrations, isolated rehearsal first.
 BEGIN;
+DO $$ BEGIN IF current_user <> 'postgres' THEN RAISE EXCEPTION 'Run as reviewed postgres owner only'; END IF; END $$;
 ALTER TABLE public.corporate_accounts ADD COLUMN phase5_revision bigint NOT NULL DEFAULT 1 CHECK(phase5_revision>0);
 CREATE TABLE oneledger_draft_private.coa_events(
  account_code text NOT NULL REFERENCES public.corporate_accounts(account_code),
