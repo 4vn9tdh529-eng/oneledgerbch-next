@@ -30,7 +30,8 @@ class FinancialStatementRehearsal(unittest.TestCase):
                 actor='p9_maker_'+tag;viewer='p9_viewer_'+tag;outsider='p9_out_'+tag
                 for name,role in ((actor,'admin'),(viewer,'viewer'),(outsider,'accountant')):
                     c.execute("INSERT INTO public.users(username,salt,password_hash,role,status) VALUES(%s,%s,%s,%s,'approved')",(name,b'fixture salt 123',b'fixture not real login',role))
-                c.execute("INSERT INTO public.entity_access(username,entity_id) VALUES(%s,%s)",(viewer,entity))
+                c.execute("""INSERT INTO public.entity_access(username,entity_id,granted_by,granted_at)
+                    VALUES(%s,%s,%s,CURRENT_TIMESTAMP::text)""",(viewer,entity,actor))
                 def call(fn,*args):
                     with c.transaction():
                         c.execute('SET LOCAL ROLE oneledger_fastapi')
