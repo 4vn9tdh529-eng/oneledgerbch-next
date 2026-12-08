@@ -1,0 +1,18 @@
+import os
+from .accounts import db
+from . import journal_drafts
+
+def enabled():
+    return journal_drafts.enabled() and os.getenv('ONELEDGER_JOURNAL_WORKFLOW') == '1'
+
+def queue(actor, entity):
+    with db() as c:
+        c.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
+        return c.execute('SELECT oneledger_draft_private.review_queue(%s,%s) AS result',
+                         (actor,entity)).fetchone()['result']
+
+def act(actor,payload):
+    with db() as c:
+        return c.execute('SELECT oneledger_draft_private.workflow(%s,%s,%s::uuid,%s,%s,%s,%s) AS result',
+          (actor,payload.entity,payload.draft_key,payload.expected_revision,payload.action,
+           payload.counterparty,payload.comment)).fetchone()['result']

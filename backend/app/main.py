@@ -334,3 +334,23 @@ def discard_journal_draft(payload: DraftDiscard, response: Response, identity=De
     draft_gate(identity, payload.entity, write=True)
     response.headers['Cache-Control'] = 'no-store'
     return draft_operation(journal_drafts.discard, identity['username'], payload)
+
+
+from . import journal_workflow
+from .workflow_models import JournalAction
+
+@app.get('/api/v1/accounting/journal-workflow')
+def journal_workflow_queue(response: Response, entity: Annotated[str,Query(pattern=DRAFT_ENTITY)],identity=Depends(current_identity)):
+    draft_gate(identity,entity)
+    if not journal_workflow.enabled():
+        raise HTTPException(status_code=503,detail='Journal workflow is not enabled')
+    response.headers['Cache-Control']='no-store'
+    return {'journals':draft_operation(journal_workflow.queue,identity['username'],entity)}
+
+@app.post('/api/v1/accounting/journal-workflow')
+def journal_workflow_action(payload:JournalAction,response:Response,identity=Depends(current_identity)):
+    draft_gate(identity,payload.entity,write=True)
+    if not journal_workflow.enabled():
+        raise HTTPException(status_code=503,detail='Journal workflow is not enabled')
+    response.headers['Cache-Control']='no-store'
+    return draft_operation(journal_workflow.act,identity['username'],payload)
