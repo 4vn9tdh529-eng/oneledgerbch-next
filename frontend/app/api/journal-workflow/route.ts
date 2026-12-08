@@ -17,6 +17,10 @@ async function forward(request:Request,method:'GET'|'POST'){
   if(method==='GET'&&query.get('action')==='count'){
     if(query.size!==1)return reply({error:'Invalid count request'},400);
     route+='/count';
+  }else if(method==='GET'&&query.get('action')==='partners'){
+    const entity=query.get('entity')??'';
+    if(query.size!==2||!ENTITY.test(entity))return reply({error:'Invalid partner catalog request'},400);
+    route+='/partners?'+new URLSearchParams({entity}).toString();
   }else if(method==='GET'){
     const entity=query.get('entity')??'',key=query.get('draft_key');
     if(!ENTITY.test(entity)||(key!==null&&!KEY.test(key)))return reply({error:'Invalid draft reference'},400);
@@ -27,6 +31,7 @@ async function forward(request:Request,method:'GET'|'POST'){
     if(!hasSameOrigin(request))return reply({error:'Invalid origin'},403);
     const action=query.get('action');
     if(action==='reversal')route+='/reversal';
+    else if(action==='partner-alias')route+='/partner-alias';
     else if(action!==null)return reply({error:'Unknown action'},404);
     if(!request.headers.get('content-type')?.includes('application/json'))return reply({error:'JSON required'},415);
   }

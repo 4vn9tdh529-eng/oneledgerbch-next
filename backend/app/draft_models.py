@@ -2,7 +2,7 @@
 from datetime import date
 import re
 from uuid import UUID
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, StrictBool, field_validator, model_validator
 
 ENTITY = r'^(?:992580|5090(?:0[1-9]|[1-4][0-9]|50))$'
 MONTH = r'^[0-9]{4}-(?:0[1-9]|1[0-2])$'
@@ -54,6 +54,8 @@ class DraftSave(BaseModel):
     posting_month: StrictStr = Field(pattern=MONTH)
     description: StrictStr = Field(max_length=500)
     lines: list[DraftLine] = Field(max_length=1000)
+    manual_intercompany: StrictBool | None = None
+    partner_entity: StrictStr | None = Field(default=None,pattern=ENTITY)
 
     @field_validator('description')
     @classmethod
@@ -64,6 +66,8 @@ class DraftSave(BaseModel):
 
     @model_validator(mode='after')
     def validate_month(self):
+        if self.partner_entity == self.entity or (self.partner_entity is not None and self.manual_intercompany is None):
+            raise ValueError('Invalid partner selection')
         if self.posting_month.startswith('0000') or any(
             not line.date.startswith(self.posting_month + '-') for line in self.lines
         ):

@@ -1,6 +1,6 @@
 import unittest
 from pydantic import ValidationError
-from app.workflow_models import JournalAction, JournalReversal
+from app.workflow_models import JournalAction, JournalReversal, PartnerAlias
 from app.coa_models import CorporateAccountSave
 
 KEY='570f0f17-85b1-4da2-9583-6e53396a9c54'
@@ -45,6 +45,18 @@ class WorkflowContractTests(unittest.TestCase):
         for comment in ['', '\t\n', 'x'*2001, '\x00']:
             with self.subTest(comment=comment),self.assertRaises(ValidationError):
                 self.action(action='comment',comment=comment)
+
+    def test_partner_identification(self):
+        self.assertEqual(self.action(action='identify_partner',counterparty='509024',comment='Verified source').counterparty,'509024')
+        for fields in [dict(counterparty=None,comment='Verified'),dict(counterparty='509004',comment='Verified'),dict(counterparty='509024',comment='')]:
+            with self.subTest(fields=fields),self.assertRaises(ValidationError):
+                self.action(action='identify_partner',**fields)
+
+    def test_partner_alias_contract(self):
+        self.assertEqual(PartnerAlias(origin_entity='509004',partner_entity='509024',alias_code='vnd-01').alias_code,'VND-01')
+        for fields in [dict(partner_entity='509004'),dict(alias_code='bad alias'),dict(origin_entity='509000')]:
+            with self.subTest(fields=fields),self.assertRaises(ValidationError):
+                PartnerAlias.model_validate(dict(origin_entity='509004',partner_entity='509024',alias_code='VND-01')|fields)
 
     def test_identity_and_revision(self):
         for fields in [dict(actor='admin'),dict(role='admin'),dict(expected_revision=True),dict(expected_revision=0),dict(entity='509000'),dict(action='delete'),dict(comment='\x00')]:

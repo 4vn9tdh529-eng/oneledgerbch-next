@@ -10,15 +10,17 @@ ModuleRegistry.registerModules([AllCommunityModule]);
 const gridTheme = themeQuartz.withParams({accentColor:'#315779',backgroundColor:'#ffffff',headerBackgroundColor:'#f1f5f9',foregroundColor:'#223147',fontSize:13,spacing:7,rowBorder:true});
 type Line = {id:number; subsidiary:string; account:string; debit:string; credit:string; notes:string; date:string};
 type Account = {code:string; name:string};
+type Partner = {entity_id:string;code:string;name:string;aliases:string[]};
+type PartnerCatalog = {partners:Partner[];intercompany_accounts:string[]};
 type ReturnDetails = {actor:string;comment:string;at:string};
-type DraftSummary = {draft_key:string; batch_id:number; revision:number; posting_month:string; description:string; modified_at:string; status?:'draft'|'rejected'; returned?:boolean; needs_correction_save?:boolean; return_details?:ReturnDetails|null; counterparty?:string|null};
+type DraftSummary = {draft_key:string; batch_id:number; revision:number; posting_month:string; description:string; modified_at:string; status?:'draft'|'rejected'; returned?:boolean; needs_correction_save?:boolean; return_details?:ReturnDetails|null; counterparty?:string|null;manual_intercompany?:boolean};
 type StoredLine = Pick<Line,'account'|'debit'|'credit'|'notes'|'date'>;
 type StoredDraft = DraftSummary & {lines:StoredLine[]};
 type SaveResult = {draft_key:string; batch_id:number; revision:number};
 // Same projection for persistence and dirty-state detection.
 const journalLines = (rows:Line[]):StoredLine[] => rows.filter(row=>row.account||row.notes.trim()||row.debit!==''||row.credit!=='')
   .map(({account,debit,credit,notes,date})=>({account,debit,credit,notes,date}));
-const fingerprint = (month:string,description:string,rows:Line[]) => JSON.stringify([month,description,journalLines(rows)]);
+const fingerprint = (month:string,description:string,rows:Line[],flag:boolean,partner:string) => JSON.stringify([month,description,journalLines(rows),flag,partner]);
 const draftEndpoint = '/api/journal-drafts';
 async function draftRequest<T>(query:URLSearchParams, payload?:unknown):Promise<T>{
   const res=await fetch(draftEndpoint+'?'+query.toString(),{method:payload===undefined?'GET':'POST',
@@ -94,11 +96,29 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
   const pendingKey = useRef<string|null>(null);
   const [month,setMonth] = useState(()=>today().slice(0,7));
   const [description,setDescription] = useState('');
-  const [counterparty,setCounterparty] = useState('');
+  const [counterparty,setCounterpartyState] = useState('');
+  const partnerRef=useRef('');
+  const setCounterparty=(value:string)=>{partnerRef.current=value;setCounterpartyState(value);};
+  const [manualIC,setManualIC]=useState(false);
+  const [partnerCatalog,setPartnerCatalog]=useState<PartnerCatalog|null>(null);
+  const [partnerError,setPartnerError]=useState('');
+  useEffect(()=>{
+    let active=true;
+    fetch('/api/journal-workflow?'+new URLSearchParams({action:'partners',entity}),{cache:'no-store'})
+      .then(async res=>{if(!res.ok)throw Error('Partner catalog unavailable');return await res.json() as PartnerCatalog;})
+      .then(data=>{if(active){setPartnerCatalog(data);setPartnerError('');}})
+      .catch(()=>{if(active)setPartnerError('Partner catalog unavailable. Refresh before selecting a partner.');});
+    return()=>{active=false;};
+  },[entity]);
+  const icAccounts=useMemo(()=>new Set(partnerCatalog?.intercompany_accounts??[]),[partnerCatalog]);
+  const detected=rows.some(row=>icAccounts.has(row.account));
+  const showPartner=manualIC||detected||!!counterparty;
+  const partnerOptions=useMemo(()=> (partnerCatalog?.partners??[]).map(p=>({code:p.entity_id,name:[p.code,p.name,...p.aliases].join(' · ')})),[partnerCatalog]);
+  const partnerNames=useMemo(()=>new Map((partnerCatalog?.partners??[]).map(p=>[p.entity_id,p.code+' — '+p.entity_id])),[partnerCatalog]);
   const grid = useRef<AgGridReact<Line>>(null);
   const names = useMemo(()=>new Map(accounts.map(a=>[a.code,a.name])),[accounts]);
   const editable = !readOnly && hydrated && !busy;
-  const savedAndUnchanged = !returnedUnsaved && !!current && savedFingerprint!==null && savedFingerprint===fingerprint(month,description,rows);
+  const savedAndUnchanged = !returnedUnsaved && !!current && savedFingerprint!==null && savedFingerprint===fingerprint(month,description,rows,manualIC,counterparty);
   useEffect(()=>{
     if (readOnly) {setRows(initial(entity));setHydrated(true);return;}
     try{
@@ -141,7 +161,7 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
   const newDraft=()=>{
     if(!editable||!window.confirm('Start a new worksheet? Unsaved changes will be discarded; saved drafts and local copies will remain.'))return;
     grid.current?.api.stopEditing(true);
-    setCurrent(null);setSavedFingerprint(null);setReturnDetails(null);setReturnedUnsaved(false);pendingKey.current=null;setDescription('');setCounterparty('');setRows(emptyRows(month));setMessage('New unsaved draft.');
+    setCurrent(null);setSavedFingerprint(null);setReturnDetails(null);setReturnedUnsaved(false);pendingKey.current=null;setDescription('');setCounterparty('');setManualIC(false);setRows(emptyRows(month));setMessage('New unsaved draft.');
   };
   const loadDraft=async(key:string)=>{
     if(!draftAvailable||busyRef.current||!window.confirm('Open saved draft? Unsaved worksheet changes will be discarded.'))return;
@@ -154,9 +174,9 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
       const restored:Line[]=item.lines.map((line,i)=>({...line,id:i+1,subsidiary:entity}));
       const padded=[...restored,...Array.from({length:Math.max(0,25-restored.length)},(_,i)=>({...blank(restored.length+i+1,entity),date:item.posting_month+'-01'}))];
       if(!validDraft(padded,entity))throw new Error('Saved draft has an unsupported worksheet format.');
-      setMonth(item.posting_month);setDescription(item.description);setCounterparty(item.counterparty??'');setRows(padded);
+      setMonth(item.posting_month);setDescription(item.description);setCounterparty(item.counterparty??'');setManualIC(!!item.manual_intercompany||!!item.counterparty);setRows(padded);
       setReturnDetails(item.returned?item.return_details??null:null);setReturnedUnsaved(!!item.needs_correction_save);
-      setCurrent({draft_key:item.draft_key,batch_id:item.batch_id,revision:item.revision});setSavedFingerprint(item.needs_correction_save?null:fingerprint(item.posting_month,item.description,padded));pendingKey.current=item.draft_key;
+      setCurrent({draft_key:item.draft_key,batch_id:item.batch_id,revision:item.revision});setSavedFingerprint(item.needs_correction_save?null:fingerprint(item.posting_month,item.description,padded,!!item.manual_intercompany||!!item.counterparty,item.counterparty??''));pendingKey.current=item.draft_key;
       setMessage(item.needs_correction_save?'Returned for correction. Review the explanation, correct and save the draft before resubmitting.':'Saved draft opened. Save any changes before posting.');
     }catch(error){setMessage(error instanceof Error?error.message:'Unable to load draft.');}
     finally{finishBusy();}
@@ -168,6 +188,7 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
     grid.current.api.forEachNode(node=>{if(node.data)all.push({...node.data});});
     if(!validDraft(all,entity)){setMessage('Worksheet data is invalid.');return;}
     const lines=journalLines(all);
+    const partner=partnerRef.current;
     if(!/^[0-9]{4}-(?:0[1-9]|1[0-2])$/.test(month)||month.startsWith('0000')){
       setMessage('Select a valid posting month.');return;
     }
@@ -182,8 +203,8 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
       const key=current?.draft_key??pendingKey.current??crypto.randomUUID();
       pendingKey.current=key;
       const saved=await draftRequest<SaveResult>(new URLSearchParams({action:'save'}),
-        {draft_key:key,entity,expected_revision:current?.revision??0,posting_month:month,description,lines});
-      setCurrent(saved);setRows(all);setSavedFingerprint(fingerprint(month,description,all));setReturnedUnsaved(false);
+        {draft_key:key,entity,expected_revision:current?.revision??0,posting_month:month,description,lines,manual_intercompany:manualIC,partner_entity:partner||null});
+      setCurrent(saved);setRows(all);setSavedFingerprint(fingerprint(month,description,all,manualIC,partner));setReturnedUnsaved(false);
       setMessage('Draft #'+saved.batch_id+' saved to database · revision '+saved.revision+' · Ready to request posting.');
       await refreshDrafts();
     }catch(error){setMessage((error instanceof Error?error.message:'Save failed.')+' Check saved drafts before retrying an uncertain save.');await refreshDrafts();}
@@ -195,10 +216,11 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
     grid.current.api.stopEditing();
     const all:Line[]=[];
     grid.current.api.forEachNode(node=>{if(node.data)all.push({...node.data});});
-    if(!validDraft(all,entity)||savedFingerprint===null||fingerprint(month,description,all)!==savedFingerprint){
+    if(!validDraft(all,entity)||savedFingerprint===null||fingerprint(month,description,all,manualIC,partnerRef.current)!==savedFingerprint){
       setRows(all);setMessage('Save your changes before posting.');return;
     }
-    if(counterparty&&(!/^(?:992580|5090(?:0[1-9]|[1-4][0-9]|50))$/.test(counterparty)||counterparty===entity)){
+    const partner=partnerRef.current;
+    if(partner&&(!/^(?:992580|5090(?:0[1-9]|[1-4][0-9]|50))$/.test(partner)||partner===entity)){
       setMessage('Enter a valid different counterparty entity or leave blank.');return;
     }
     if(!window.confirm('Request posting of saved draft #'+current.batch_id+'? Valid entries post immediately; exceptions are held for independent review.'))return;
@@ -206,11 +228,11 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
     try{
       // No implicit save: the backend receives the existing saved revision.
       const response=await fetch('/api/journal-workflow',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',
-        body:JSON.stringify({entity,draft_key:current.draft_key,expected_revision:current.revision,action:'request_post',counterparty:counterparty||null,comment:''})});
+        body:JSON.stringify({entity,draft_key:current.draft_key,expected_revision:current.revision,action:'request_post',counterparty:partner||null,comment:''})});
       const result=await response.json();
       if(!response.ok)throw new Error(result.error||'Posting request failed.');
       if(!['posted','pending_review'].includes(result.status))throw new Error('Unexpected posting status; verify batch before retrying.');
-      setCurrent(null);setSavedFingerprint(null);setReturnDetails(null);setReturnedUnsaved(false);pendingKey.current=null;setRows(emptyRows(month));setDescription('');setCounterparty('');
+      setCurrent(null);setSavedFingerprint(null);setReturnDetails(null);setReturnedUnsaved(false);pendingKey.current=null;setRows(emptyRows(month));setDescription('');setCounterparty('');setManualIC(false);
       setMessage('Batch #'+result.batch_id+(result.status==='posted'?' successfully posted to the ledger.':' submitted to the Review Center — not posted. Reason: '+String(result.review_reason||'review required').replaceAll('_',' ')+'.'));
       window.dispatchEvent(new Event('oneledger:review-changed'));await refreshDrafts();
     }catch(error){setMessage((error instanceof Error?error.message:'Request failed.')+' Check saved drafts and Review Center before retrying an uncertain request.');await refreshDrafts();}
@@ -223,7 +245,7 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
     try{
       await draftRequest<SaveResult>(new URLSearchParams({action:'discard'}),
         {draft_key:current.draft_key,entity,expected_revision:current.revision});
-      setCurrent(null);setSavedFingerprint(null);setReturnDetails(null);setReturnedUnsaved(false);pendingKey.current=null;setRows(emptyRows(month));setDescription('');setCounterparty('');
+      setCurrent(null);setSavedFingerprint(null);setReturnDetails(null);setReturnedUnsaved(false);pendingKey.current=null;setRows(emptyRows(month));setDescription('');setCounterparty('');setManualIC(false);
       setMessage('Saved draft discarded. Audit history retained.');await refreshDrafts();
     }catch(error){setMessage(error instanceof Error?error.message:'Discard failed.');}
     finally{finishBusy();}
@@ -236,6 +258,10 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
   };
   const cols = useMemo<ColDef<Line>[]>(()=>[
     {field:'subsidiary',headerName:'Subsidiary ID',minWidth:135,width:155,editable:false},
+    ...(showPartner?[{colId:'partner',headerName:'Vendor / Partner',minWidth:175,width:210,cellDataType:false,
+      editable:editable&&!!partnerCatalog,cellEditor:AccountEditor,cellEditorPopup:true,cellEditorPopupPosition:'under' as const,cellEditorParams:{accounts:partnerOptions},
+      valueGetter:()=>partnerRef.current,valueSetter:p=>{setCounterparty(String(p.newValue??''));p.api.refreshCells({columns:['partner'],force:true});return true;},
+      valueFormatter:p=>partnerNames.get(String(p.value??''))??String(p.value??''),tooltipValueGetter:()=> 'One partner per journal. Search subsidiary ID, vendor code or name.'} satisfies ColDef<Line>]:[]),
     {field:'account',headerName:'Account',minWidth:240,width:270,cellDataType:false,cellEditor:AccountEditor,
       cellEditorPopup:true,cellEditorPopupPosition:'under',cellEditorParams:{accounts},
       valueFormatter:p=>p.value ? (names.has(String(p.value))?String(p.value)+' - '+names.get(String(p.value)):String(p.value)+' - Account unavailable'):'',
@@ -248,7 +274,7 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
       valueParser:p=>String(p.newValue??'')},
     {field:'notes',headerName:'Notes',minWidth:195,flex:2,cellDataType:false},
     {field:'date',headerName:'Date',minWidth:125,width:145,cellDataType:false},
-  ],[accounts,names]);
+  ],[accounts,names,showPartner,editable,partnerCatalog,partnerOptions,partnerNames]);
   const totals=useMemo(()=>{
     let debit=0,credit=0,valid=true;
     for(const row of rows){
@@ -309,7 +335,9 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
     {returnDetails&&<div className="warning"><strong>Returned for correction</strong><p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{returnDetails.comment}</p><p className="muted">{returnDetails.actor} · {returnDetails.at}</p><p>Save corrections, then request posting again for independent review.</p></div>}
     <div className="journal-actions"><label>Posting month <input type="month" value={month} disabled={!editable} onChange={e=>setMonth(e.target.value)}/></label>
       <label>Description <input value={description} maxLength={500} disabled={!editable} onChange={e=>setDescription(e.target.value)}/></label>
-      <label>Intercompany counterparty (at posting, if applicable) <input value={counterparty} maxLength={6} inputMode="numeric" disabled={!editable} placeholder="Entity ID" onChange={e=>setCounterparty(e.target.value.trim())}/></label></div>
+      <label><input type="checkbox" checked={showPartner} disabled={!editable||detected} onChange={e=>{setManualIC(e.target.checked);if(!e.target.checked)setCounterparty('');}}/> Intercompany transaction</label></div>
+    {partnerError&&<p className="warning">{partnerError}</p>}
+    {showPartner&&<p className="muted">{detected?'Intercompany account detected. ':''}Search by vendor code or subsidiary ID in the Vendor / Partner column. One partner applies to the whole journal; if unknown, leave blank for corporate review.</p>}
     <div className="grid-wrap"><AgGridReact<Line> ref={grid} theme={gridTheme} rowData={rows} columnDefs={cols}
       getRowId={p=>String(p.data.id)} defaultColDef={{editable,resizable:true,sortable:false}}
       rowHeight={38} headerHeight={42} singleClickEdit stopEditingWhenCellsLoseFocus onCellValueChanged={onCellValueChanged}/></div>
@@ -318,7 +346,7 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
     <div className="journal-actions"><button disabled={!editable||rows.length>=1000} className="btn" onClick={add}><CirclePlus size={17}/> Add 25 Rows</button>
       <button disabled={!editable} className="btn" onClick={newDraft}>New Draft</button>
       <button disabled={!editable||!current||returnedUnsaved||!draftAvailable} className="btn danger" onClick={()=>{void discardPersistent();}}><Trash2 size={16}/> Discard Saved Draft</button>
-      <button disabled={!editable||!!current} className="btn" onClick={saveLocalCopy}>Save Local Copy</button>
+      <button disabled={!editable||!!current||showPartner} className="btn" onClick={saveLocalCopy}>Save Local Copy</button>
       <button disabled={!editable||!!current} className="btn" onClick={clearLocalCopy}>Clear Local Copy</button><span className="grow"/>
       <button disabled={!editable||!draftAvailable} className="btn" onClick={()=>{void savePersistent();}}><Save size={16}/> Save Draft</button>
       <button disabled={!editable||!draftAvailable||!savedAndUnchanged} className="btn primary" onClick={()=>{void postPersistent();}}>{busy?'Working…':'Post Journal Entry'}</button></div>

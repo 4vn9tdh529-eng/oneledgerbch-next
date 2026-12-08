@@ -26,3 +26,13 @@ def review_count(actor):
     with db() as c:
         c.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
         return c.execute('SELECT oneledger_draft_private.review_count(%s) AS result',(actor,)).fetchone()['result']
+
+def partner_catalog(actor,entity):
+    with db() as c:
+        c.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
+        return c.execute('SELECT oneledger_draft_private.partner_catalog(%s,%s) AS result',(actor,entity)).fetchone()['result']
+
+def partner_alias_add(actor,payload):
+    with db() as c:
+        return c.execute('SELECT oneledger_draft_private.partner_alias_add(%s,%s,%s,%s) AS result',
+                         (actor,payload.origin_entity,payload.alias_code,payload.partner_entity)).fetchone()['result']

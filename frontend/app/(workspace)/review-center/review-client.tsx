@@ -4,10 +4,10 @@ type Entity={entity_id:string;name:string};
 type Journal={draft_key:string;batch_id:number;revision:number;entity:string;description:string;period:string;
  status:'draft'|'pending_review'|'approved'|'rejected'|'posted';creator:string;counterparty:string|null;
  reviewer:string|null;own:boolean;can_review:boolean;can_reverse:boolean;reverses_batch_id:number|null;
- review_reason:string|null;can_finalize:boolean;can_reopen:boolean;can_comment:boolean;returned?:boolean;
+ review_reason:string|null;can_finalize:boolean;can_reopen:boolean;can_comment:boolean;returned?:boolean;can_identify_partner?:boolean;
  lines:{account:string;debit:string;credit:string;date:string;notes:string}[];
  history:{action:string;actor:string;at:string;comment:string}[]};
-type Action='submit'|'approve'|'reject'|'reopen'|'post'|'comment';
+type Action='submit'|'approve'|'reject'|'reopen'|'post'|'comment'|'identify_partner';
 export default function ReviewClient({entities,canEdit}:{entities:Entity[];canEdit:boolean}){
  const [entity,setEntity]=useState(entities.length===1?entities[0].entity_id:'');
  const [rows,setRows]=useState<Journal[]>([]);
@@ -35,14 +35,14 @@ export default function ReviewClient({entities,canEdit}:{entities:Entity[];canEd
  const act=async(action:Action)=>{
   if(!journal||!canEdit||working.current)return;
   if(action==='post'&&!window.confirm('Post this saved journal? Posted entries cannot be edited.'))return;
-  if(action==='submit'&&!counterparty.trim()){setMessage('Enter the counterparty entity ID.');return;}
+  if((action==='submit'||action==='identify_partner')&&!counterparty.trim()){setMessage('Enter the counterparty entity ID.');return;}
   if(action==='comment'&&!journal.can_comment)return;
-  if(['approve','reject','reopen','comment'].includes(action)&&!comment.trim()){setMessage('Enter a comment.');return;}
+  if(['approve','reject','reopen','comment','identify_partner'].includes(action)&&!comment.trim()){setMessage('Enter a comment.');return;}
   working.current=true;setBusy(true);
   try{
    const response=await fetch('/api/journal-workflow',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',
     body:JSON.stringify({entity,draft_key:journal.draft_key,expected_revision:journal.revision,action,
-      counterparty:action==='submit'?counterparty.trim():null,comment})});
+      counterparty:['submit','identify_partner'].includes(action)?counterparty.trim():null,comment})});
    const data=await response.json();if(!response.ok)throw Error(data.error||'Action failed');
    setComment('');setMessage(action==='comment'?'Comment saved to batch #'+data.batch_id+'.':action==='reject'?'Batch #'+data.batch_id+' returned to the original accountant’s Saved Drafts.':'Batch #'+data.batch_id+' — '+data.status);setVersion(v=>v+1);window.dispatchEvent(new Event('oneledger:review-changed'));
   }catch(error){setMessage(error instanceof Error?error.message:'Action failed. Refresh before retrying.');}
@@ -76,8 +76,8 @@ export default function ReviewClient({entities,canEdit}:{entities:Entity[];canEd
    <table className="ledger-table"><thead><tr><th>Account</th><th>Debit</th><th>Credit</th><th>Date</th><th>Notes</th></tr></thead>
     <tbody>{journal.lines.map((l,i)=><tr key={i}><td>{l.account}</td><td>{l.debit}</td><td>{l.credit}</td><td>{l.date}</td><td>{l.notes}</td></tr>)}</tbody></table>
    {canEdit&&<div className="journal-actions">
-    {journal.own&&journal.status==='draft'&&!journal.returned&&<><label>Intercompany counterparty <input value={counterparty} maxLength={6} disabled={busy} onChange={e=>setCounterparty(e.target.value)}/></label>
-     <button className="btn" disabled={busy} onClick={()=>{void act('submit');}}>Submit for Review</button></>}
+    {journal.own&&journal.status==='draft'&&<p className="muted">Open this draft in Journal Entries to save and request posting.</p>}
+    {journal.can_identify_partner&&<><label>Verified counterparty ID <input value={counterparty} maxLength={6} disabled={busy} onChange={e=>setCounterparty(e.target.value)}/></label><button className="btn" disabled={busy||!counterparty.trim()||!comment.trim()} onClick={()=>{void act('identify_partner');}}>Verify Partner</button></>}
     <label>Comment <textarea maxLength={2000} rows={2} value={comment} disabled={busy} placeholder="Add a note or enter a review decision reason" onChange={e=>setComment(e.target.value)}/></label>
     {journal.can_comment&&<button className="btn" disabled={busy||!comment.trim()} onClick={()=>{void act('comment');}}>Add Comment</button>}
     {journal.status==='pending_review'&&journal.own&&<p className="muted">Independent approval required — you created this journal.</p>}
@@ -85,7 +85,7 @@ export default function ReviewClient({entities,canEdit}:{entities:Entity[];canEd
       <button className="btn danger" disabled={busy} onClick={()=>{void act('reject');}}>Return for Correction</button></>}
     {journal.status==='rejected'&&journal.own&&<p className="muted">Open this returned journal in Journal Entries to correct and save it.</p>}
     {journal.can_reopen&&<button className="btn" disabled={busy} onClick={()=>{void act('reopen');}}>Reopen Draft</button>}
-    {(journal.can_finalize||(journal.own&&journal.status==='draft'&&!journal.returned))&&<button className="btn primary" disabled={busy||(journal.status==='draft'&&!!counterparty.trim())} onClick={()=>{void act('post');}}>Post Saved Journal</button>}
+    {journal.can_finalize&&<button className="btn primary" disabled={busy||(journal.status==='draft'&&!!counterparty.trim())} onClick={()=>{void act('post');}}>Post Saved Journal</button>}
    </div>}
    {journal.can_reverse&&canEdit&&<div className="journal-actions"><label>Reversal date <input type="date" value={reversalDate} disabled={busy} onChange={e=>setReversalDate(e.target.value)}/></label>
      <button className="btn" disabled={busy||!reversalDate} onClick={()=>{void reverse();}}>Create Reversal Draft</button></div>}

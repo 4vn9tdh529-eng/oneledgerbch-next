@@ -19,6 +19,10 @@ def read(actor, entity, key):
 
 def save(actor, payload: DraftSave):
     with db() as c:
+        if payload.manual_intercompany is not None:
+            return c.execute('SELECT oneledger_draft_private.save_draft_partner(%s,%s,%s::uuid,%s,%s,%s,%s,%s,%s) AS result',
+                (actor,payload.entity,payload.draft_key,payload.expected_revision,payload.posting_month,payload.description,
+                 Jsonb([line.model_dump() for line in payload.lines]),payload.manual_intercompany,payload.partner_entity)).fetchone()['result']
         return c.execute(
             'SELECT oneledger_draft_private.save_draft(%s,%s,%s::uuid,%s,%s,%s,%s) AS result',
             (actor, payload.entity, payload.draft_key, payload.expected_revision, payload.posting_month,

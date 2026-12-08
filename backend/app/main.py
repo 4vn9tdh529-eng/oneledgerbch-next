@@ -341,7 +341,7 @@ def discard_journal_draft(payload: DraftDiscard, response: Response, identity=De
 
 
 from . import journal_workflow
-from .workflow_models import JournalAction
+from .workflow_models import JournalAction, PartnerAlias
 
 @app.get('/api/v1/accounting/journal-workflow')
 def journal_workflow_queue(response: Response, entity: Annotated[str,Query(pattern=DRAFT_ENTITY)],identity=Depends(current_identity)):
@@ -357,6 +357,24 @@ def journal_review_count(response: Response, identity=Depends(current_identity))
         raise HTTPException(status_code=503,detail='Journal workflow is not enabled')
     response.headers['Cache-Control']='no-store'
     return draft_operation(journal_workflow.review_count,identity['username'])
+
+@app.get('/api/v1/accounting/journal-workflow/partners')
+def journal_partner_catalog(response: Response, entity: Annotated[str,Query(pattern=DRAFT_ENTITY)],identity=Depends(current_identity)):
+    draft_gate(identity,entity)
+    if not journal_workflow.enabled():
+        raise HTTPException(status_code=503,detail='Journal workflow is not enabled')
+    response.headers['Cache-Control']='no-store'
+    return draft_operation(journal_workflow.partner_catalog,identity['username'],entity)
+
+@app.post('/api/v1/accounting/journal-workflow/partner-alias')
+def journal_partner_alias(payload:PartnerAlias,response:Response,identity=Depends(current_identity)):
+    if identity['role']!='admin':
+        raise HTTPException(status_code=403,detail='Administrator required')
+    draft_gate(identity,payload.origin_entity,write=True)
+    if not journal_workflow.enabled():
+        raise HTTPException(status_code=503,detail='Journal workflow is not enabled')
+    response.headers['Cache-Control']='no-store'
+    return draft_operation(journal_workflow.partner_alias_add,identity['username'],payload)
 
 @app.post('/api/v1/accounting/journal-workflow')
 def journal_workflow_action(payload:JournalAction,response:Response,identity=Depends(current_identity)):
