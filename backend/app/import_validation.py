@@ -43,7 +43,8 @@ def cents(value):
 
 
 def validate_csv(raw: bytes, *, entity: str, month: str,
-                 registry: frozenset[str], mappings: dict[str, ApprovedMapping]) -> dict:
+                 registry: frozenset[str], mappings: dict[str, ApprovedMapping],
+                 partner_aliases: dict[str, str] | None = None) -> dict:
     """Return all staged rows and blocking issues; never discard bad rows silently."""
     if not ENTITY.fullmatch(entity) or entity not in registry:
         raise ImportFormatError('Invalid authorized entity')
@@ -52,6 +53,7 @@ def validate_csv(raw: bytes, *, entity: str, month: str,
             raise ValueError
     except ValueError:
         raise ImportFormatError('Invalid posting month') from None
+    partner_aliases = partner_aliases or {}
     if not raw or len(raw) > MAX_BYTES or b'\x00' in raw:
         raise ImportFormatError('Empty, oversized or invalid file')
     try:
@@ -72,12 +74,13 @@ def validate_csv(raw: bytes, *, entity: str, month: str,
                 raise ImportFormatError(f'Wrong number of columns at physical line {row_number}')
             item = dict(zip(header, values))
             row = {'source_line': row_number, 'raw': item, 'corporate_code': None,
-                   'mapping_revision': None, 'debit_minor': None, 'credit_minor': None}
+                   'mapping_revision': None, 'debit_minor': None, 'credit_minor': None,
+                   'intercompany': False, 'resolved_counterparty': None}
             rows.append(row)
             def issue(code):
                 issues.append({'source_line': row_number, 'code': code})
             tx, code = item['transaction_id'], item['account_code']
-            if not tx.strip() or len(tx)>128:
+            if not tx.strip() or tx!=tx.strip() or len(tx)>128:
                 issue('invalid_transaction_id')
             else:
                 groups[tx].append(row)
@@ -116,10 +119,13 @@ def validate_csv(raw: bytes, *, entity: str, month: str,
             mapped = mappings.get(code)
             if flag=='1' or cp or (mapped and mapped.intercompany):
                 needs_review = True
-                if not ENTITY.fullmatch(cp) or cp==entity or cp not in registry:
+                row['intercompany'] = True
+                normalized = cp.strip().upper()
+                resolved = normalized if ENTITY.fullmatch(normalized) else partner_aliases.get(normalized)
+                if not resolved or resolved==entity or resolved not in registry:
                     issue('invalid_counterparty')
-                if flag!='1':
-                    issue('intercompany_flag_required')
+                else:
+                    row['resolved_counterparty'] = resolved
         if not rows:
             raise ImportFormatError('No transaction rows')
     except (UnicodeError, csv.Error, StopIteration) as exc:
@@ -128,7 +134,7 @@ def validate_csv(raw: bytes, *, entity: str, month: str,
         if (len(group)<2 or any(r['debit_minor'] is None for r in group) or
             sum(r['debit_minor'] or 0 for r in group)!=sum(r['credit_minor'] or 0 for r in group)):
             issues.append({'transaction_id': tx, 'code': 'unbalanced_transaction'})
-        counterparties = {r['raw'].get('counterparty_id','') for r in group if r['raw'].get('counterparty_id','')}
+        counterparties = {r['resolved_counterparty'] for r in group if r['resolved_counterparty']}
         if len(counterparties)>1:
             issues.append({'transaction_id': tx, 'code': 'multiple_counterparties'})
     if total_debit>MAX_MINOR or total_credit>MAX_MINOR:
@@ -136,4 +142,6 @@ def validate_csv(raw: bytes, *, entity: str, month: str,
     return {'file_sha256': hashlib.sha256(raw).hexdigest(), 'entity': entity,
             'posting_month': month, 'rows': rows, 'issues': issues,
             'total_debit_minor': total_debit, 'total_credit_minor': total_credit,
+            'transaction_count': len(groups),
+            'review_transaction_count': sum(any(r['intercompany'] for r in group) for group in groups.values()),
             'requires_review': needs_review, 'validation_passed': not issues}

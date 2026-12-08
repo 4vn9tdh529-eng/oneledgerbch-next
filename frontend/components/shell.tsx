@@ -13,6 +13,7 @@ const financial = [
 const mainNav = [
  {url:'/dashboard',title:'Dashboard',Icon:LayoutDashboard},
  {url:'/journal-entries',title:'Journal Entries',Icon:FileSpreadsheet},
+ {url:'/csv-import',title:'CSV Import Manager',Icon:FileSpreadsheet,writerOnly:true},
  {url:'/review-center',title:'Review Center',Icon:ClipboardCheck},
  {url:'/subsidiaries',title:'Subsidiary Registry',Icon:Building2,adminOnly:true},
  {url:'/chart-of-accounts',title:'Corporate Chart of Accounts',Icon:BookOpen,corporateOnly:true},
@@ -39,11 +40,12 @@ export default function Shell({children,user}:{children:React.ReactNode,user:Use
  const isFinancial=path.startsWith('/financial-manager') || path.startsWith('/general-ledger/');
  const current=path.startsWith('/batches') ? 'Journal Entries' : path.startsWith('/financial-manager') ? 'Financial Manager' : (mainNav.find(x=>path.startsWith(x.url))?.title ?? 'Dashboard');
  const mainLinks = mainNav.filter(item => {
+  if (item.writerOnly) return user?.role === 'admin' || user?.role === 'accountant';
   if (item.adminOnly) return user?.role === 'admin';
   if (item.corporateOnly) return user?.role === 'admin' || user?.entities.includes('992580');
   return true;
  });
- const liveAccounting = ['/subsidiaries', '/chart-of-accounts', '/erp-mapping'].includes(path) || path.startsWith('/financial-manager/general-ledger') || path.startsWith('/financial-manager/trial-balance');
+ const liveAccounting = ['/subsidiaries', '/chart-of-accounts', '/erp-mapping','/csv-import'].includes(path) || path.startsWith('/financial-manager/general-ledger') || path.startsWith('/financial-manager/trial-balance');
  return <div className="app-shell"><aside className="sidebar">
    <div className="brand"><div className="brand-symbol"><Layers3 size={22}/></div><div><div className="brand-title">OneLedger</div><div className="brand-sub">BULLDOG HOLDINGS</div></div></div>
    <div className="nav-caption">WORKSPACE</div><nav>

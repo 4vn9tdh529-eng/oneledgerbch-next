@@ -342,7 +342,42 @@ def discard_journal_draft(payload: DraftDiscard, response: Response, identity=De
 
 from . import journal_workflow
 from .workflow_models import JournalAction, PartnerAlias
-from . import ledger_reporting
+from . import ledger_reporting, import_preview
+from .import_validation import ImportFormatError, MAX_BYTES as MAX_CSV_BYTES
+
+@app.post('/api/v1/accounting/import-preview')
+async def csv_import_preview(request: Request, response: Response,
+    entity: Annotated[str,Query(pattern=DRAFT_ENTITY)],
+    period: Annotated[str,Query(pattern=r'^[0-9]{4}-(0[1-9]|1[0-2])$')],identity=Depends(current_identity)):
+    if entity=='992580' or not access_for_identity(identity,entity,write=True):
+        raise HTTPException(status_code=403,detail='Import entity not accessible')
+    if os.getenv('ONELEDGER_IMPORT_PREVIEW')!='1':
+        raise HTTPException(status_code=503,detail='CSV preview is not enabled')
+    if request.headers.get('content-type','').split(';',1)[0].strip().lower()!='text/csv':
+        raise HTTPException(status_code=415,detail='Upload a CSV file')
+    declared=request.headers.get('content-length')
+    if declared is not None and (not declared.isascii() or not declared.isdecimal() or len(declared)>10):
+        raise HTTPException(status_code=400,detail='Invalid content length')
+    if declared is not None and int(declared)>MAX_CSV_BYTES:
+        raise HTTPException(status_code=413,detail='CSV exceeds 2 MB')
+    raw=bytearray()
+    async for chunk in request.stream():
+        if len(raw)+len(chunk)>MAX_CSV_BYTES:
+            raise HTTPException(status_code=413,detail='CSV exceeds 2 MB')
+        raw.extend(chunk)
+    from starlette.concurrency import run_in_threadpool
+    try:
+        result=await run_in_threadpool(import_preview.preview,identity,entity,period,bytes(raw))
+    except ImportFormatError as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from None
+    except PermissionError:
+        raise HTTPException(status_code=403,detail='Import entity not accessible') from None
+    except (InvalidConfiguration,psycopg.Error,RuntimeError) as exc:
+        logger.error('CSV preview failed (%s)',type(exc).__name__)
+        raise HTTPException(status_code=503,detail='CSV preview unavailable') from None
+    response.headers['Cache-Control']='no-store'
+    return result
+
 
 @app.get('/api/v1/accounting/ledger-report')
 def ledger_report(response: Response,

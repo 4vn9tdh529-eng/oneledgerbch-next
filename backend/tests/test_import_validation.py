@@ -60,6 +60,26 @@ class ImportValidationTests(unittest.TestCase):
         self.assertIn('invalid_counterparty',self.codes(result))
         self.assertFalse(result['validation_passed'])
 
+    def test_partner_alias_and_row_specific_detection(self):
+        body=GOOD.replace('509004,0,,Cash','509004,0,v-024,Cash')
+        result=validate_csv((HEADER+body).encode(),entity='509004',month='2026-12',registry=frozenset({'509004','509024'}),mappings=MAP,partner_aliases={'V-024':'509024'})
+        self.assertTrue(result['validation_passed'])
+        self.assertTrue(result['rows'][0]['intercompany'])
+        self.assertEqual(result['rows'][0]['resolved_counterparty'],'509024')
+        self.assertFalse(result['rows'][1]['intercompany'])
+        self.assertIsNone(result['rows'][1]['resolved_counterparty'])
+        self.assertEqual(result['review_transaction_count'],1)
+
+    def test_auto_detection_does_not_require_source_flag(self):
+        result=self.check(GOOD.replace('509004,0,,Cash','509004,0,509024,Cash'),mappings=MAP|{'0007':ApprovedMapping('10600',1,True,True)})
+        self.assertTrue(result['validation_passed'])
+        self.assertTrue(result['requires_review'])
+
+    def test_partner_conflict_is_resolved_before_group_check(self):
+        body=GOOD.replace('509004,0,,Cash','509004,1,509024,Cash').replace('509004,0,,Revenue','509004,1,V-024,Revenue')
+        result=validate_csv((HEADER+body).encode(),entity='509004',month='2026-12',registry=frozenset({'509004','509024'}),mappings=MAP,partner_aliases={'V-024':'509024'})
+        self.assertTrue(result['validation_passed'])
+
     def test_bom_and_quoted_notes(self):
         result=self.check(GOOD.replace('Cash','"Cash, adjusted"'), '\ufeff'+HEADER)
         self.assertTrue(result['validation_passed'])
