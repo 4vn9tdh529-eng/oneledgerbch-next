@@ -80,7 +80,7 @@ def validate_csv(raw: bytes, *, entity: str, month: str,
             def issue(code):
                 issues.append({'source_line': row_number, 'code': code})
             tx, code = item['transaction_id'], item['account_code']
-            if not tx.strip() or tx!=tx.strip() or len(tx)>128:
+            if not tx.strip() or tx!=tx.strip() or len(tx)>128 or re.fullmatch(r'J-[0-9]+-[0-9]+',tx):
                 issue('invalid_transaction_id')
             else:
                 groups[tx].append(row)
