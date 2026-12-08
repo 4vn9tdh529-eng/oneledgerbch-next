@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { LayoutDashboard, FileSpreadsheet, Building2, ShieldCheck, ChevronRight, Layers3, ArrowLeftRight, Landmark, BookOpen, FileText, LogOut } from 'lucide-react';
+import { LayoutDashboard, FileSpreadsheet, Building2, ShieldCheck, ChevronRight, Layers3, ArrowLeftRight, Landmark, BookOpen, FileText, LogOut, ClipboardCheck } from 'lucide-react';
 type User = {username:string; role:'admin'|'accountant'|'viewer'; entities:string[]};
 const financial = [
  {url:'/financial-manager/trial-balance',title:'Trial Balance',Icon:Landmark},
@@ -12,6 +12,7 @@ const financial = [
 const mainNav = [
  {url:'/dashboard',title:'Dashboard',Icon:LayoutDashboard},
  {url:'/journal-entries',title:'Journal Entries',Icon:FileSpreadsheet},
+ {url:'/review-center',title:'Review Center',Icon:ClipboardCheck},
  {url:'/subsidiaries',title:'Subsidiary Registry',Icon:Building2,adminOnly:true},
  {url:'/chart-of-accounts',title:'Corporate Chart of Accounts',Icon:BookOpen,corporateOnly:true},
  {url:'/erp-mapping',title:'ERP Mapping',Icon:ArrowLeftRight,adminOnly:true},

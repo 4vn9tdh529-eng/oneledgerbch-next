@@ -1,0 +1,71 @@
+'use client';
+import {useEffect,useState,useRef} from 'react';
+type Entity={entity_id:string;name:string};
+type Journal={draft_key:string;batch_id:number;revision:number;entity:string;description:string;period:string;
+ status:'draft'|'pending_review'|'approved'|'rejected'|'posted';creator:string;counterparty:string|null;
+ reviewer:string|null;own:boolean;can_review:boolean;
+ lines:{account:string;debit:string;credit:string;date:string;notes:string}[];
+ history:{action:string;actor:string;at:string;comment:string}[]};
+type Action='submit'|'approve'|'reject'|'reopen'|'post';
+export default function ReviewClient({entities,canEdit}:{entities:Entity[];canEdit:boolean}){
+ const [entity,setEntity]=useState(entities.length===1?entities[0].entity_id:'');
+ const [rows,setRows]=useState<Journal[]>([]);
+ const [selected,setSelected]=useState('');
+ const [counterparty,setCounterparty]=useState('');
+ const [comment,setComment]=useState('');
+ const [message,setMessage]=useState('');
+ const [busy,setBusy]=useState(false);
+ const [version,setVersion]=useState(0);
+ const working=useRef(false);
+ const journal=rows.find(r=>r.draft_key===selected);
+ useEffect(()=>{
+  let active=true;setRows([]);setSelected('');setCounterparty('');setComment('');
+  if(!entity)return;
+  fetch('/api/journal-workflow?'+new URLSearchParams({entity}),{cache:'no-store'})
+   .then(async response=>{const data=await response.json();if(!response.ok)throw Error(data.error||'Review unavailable');return data.journals as Journal[];})
+   .then(data=>{if(active)setRows(data);})
+   .catch(error=>{if(active)setMessage(String(error.message||error));});
+  return()=>{active=false;};
+ },[entity,version]);
+ const act=async(action:Action)=>{
+  if(!journal||!canEdit||working.current)return;
+  if(action==='post'&&!window.confirm('Post this saved journal? Posted entries cannot be edited.'))return;
+  if(action==='submit'&&!counterparty.trim()){setMessage('Enter the counterparty entity ID.');return;}
+  if(['approve','reject','reopen'].includes(action)&&!comment.trim()){setMessage('Enter a review or reopen comment.');return;}
+  working.current=true;setBusy(true);
+  try{
+   const response=await fetch('/api/journal-workflow',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',
+    body:JSON.stringify({entity,draft_key:journal.draft_key,expected_revision:journal.revision,action,
+      counterparty:action==='submit'?counterparty.trim():null,comment})});
+   const data=await response.json();if(!response.ok)throw Error(data.error||'Action failed');
+   setMessage('Batch #'+data.batch_id+' — '+data.status);setVersion(v=>v+1);
+  }catch(error){setMessage(error instanceof Error?error.message:'Action failed. Refresh before retrying.');}
+  finally{working.current=false;setBusy(false);}
+ };
+ return <><div className="heading-line"><div><div className="eyebrow">ACCOUNTING / INTERNAL CONTROLS</div><h1>Review Center</h1>
+  <p className="muted">Journal submission, independent intercompany review, posting and history.</p></div><span className="pill">PHASE 5</span></div>
+  <div className="warning">The workflow requires separately approved database migrations. Mapping and import exceptions will be added in Phase 6; consolidation review in Phase 10.</div>
+  <div className="panel"><label>Posting entity <select value={entity} disabled={busy} onChange={e=>{setEntity(e.target.value);setMessage('');}}>
+   <option value="">Select entity</option>{entities.map(e=><option key={e.entity_id} value={e.entity_id}>{e.entity_id} — {e.name}</option>)}</select></label>
+   <button className="btn" disabled={busy||!entity} onClick={()=>{setMessage('');setVersion(v=>v+1);}}>Refresh</button>
+   <table className="ledger-table"><thead><tr><th>Batch</th><th>Description</th><th>Status</th><th>Counterparty</th><th>Revision</th><th>Action</th></tr></thead>
+   <tbody>{rows.map(r=><tr key={r.draft_key}><td>#{r.batch_id}</td><td>{r.description||'Untitled'}</td><td>{r.status}</td>
+    <td>{r.counterparty||'—'}</td><td>{r.revision}</td><td><button className="btn" disabled={busy} onClick={()=>{setSelected(r.draft_key);setComment('');setCounterparty('');}}>Open</button></td></tr>)}</tbody></table>
+   {entity&&!rows.length&&<p className="muted">No accessible journals loaded.</p>}</div>
+   {journal&&<div className="panel"><h2>Batch #{journal.batch_id} · {journal.status}</h2>
+   <p>Entity {journal.entity} · period {journal.period} · created by {journal.creator} · reviewer {journal.reviewer||'—'}</p>
+   <table className="ledger-table"><thead><tr><th>Account</th><th>Debit</th><th>Credit</th><th>Date</th><th>Notes</th></tr></thead>
+    <tbody>{journal.lines.map((l,i)=><tr key={i}><td>{l.account}</td><td>{l.debit}</td><td>{l.credit}</td><td>{l.date}</td><td>{l.notes}</td></tr>)}</tbody></table>
+   {canEdit&&<div className="journal-actions">
+    {journal.own&&journal.status==='draft'&&<><label>Intercompany counterparty <input value={counterparty} maxLength={6} disabled={busy} onChange={e=>setCounterparty(e.target.value)}/></label>
+     <button className="btn" disabled={busy} onClick={()=>{void act('submit');}}>Submit for Review</button></>}
+    <label>Comment <input maxLength={2000} value={comment} disabled={busy} onChange={e=>setComment(e.target.value)}/></label>
+    {journal.can_review&&<><button className="btn primary" disabled={busy} onClick={()=>{void act('approve');}}>Approve</button>
+      <button className="btn danger" disabled={busy} onClick={()=>{void act('reject');}}>Reject</button></>}
+    {journal.own&&['pending_review','approved','rejected'].includes(journal.status)&&<button className="btn" disabled={busy} onClick={()=>{void act('reopen');}}>Reopen Draft</button>}
+    {journal.own&&['draft','approved'].includes(journal.status)&&<button className="btn primary" disabled={busy||(journal.status==='draft'&&!!counterparty.trim())} onClick={()=>{void act('post');}}>Post Saved Journal</button>}
+   </div>}
+   <h3>Review history</h3><table className="ledger-table"><thead><tr><th>Action</th><th>Actor</th><th>Time</th><th>Comment</th></tr></thead>
+    <tbody>{journal.history.map((h,i)=><tr key={i}><td>{h.action}</td><td>{h.actor}</td><td>{h.at}</td><td>{h.comment}</td></tr>)}</tbody></table>
+   </div>}{message&&<p className="feedback" role="status">{message}</p>}</>;
+}

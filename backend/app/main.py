@@ -354,3 +354,23 @@ def journal_workflow_action(payload:JournalAction,response:Response,identity=Dep
         raise HTTPException(status_code=503,detail='Journal workflow is not enabled')
     response.headers['Cache-Control']='no-store'
     return draft_operation(journal_workflow.act,identity['username'],payload)
+
+
+from . import coa_management
+from .coa_models import CorporateAccountSave
+
+@app.get('/api/v1/admin/corporate-account-management')
+def manage_coa_list(response:Response,identity=Depends(current_identity)):
+    admin_only(identity)
+    if not coa_management.enabled():
+        raise HTTPException(status_code=503,detail='Corporate account management is not enabled')
+    response.headers['Cache-Control']='no-store'
+    return {'accounts':draft_operation(coa_management.list_accounts,identity['username'])}
+
+@app.post('/api/v1/admin/corporate-account-management')
+def manage_coa_save(payload:CorporateAccountSave,response:Response,identity=Depends(current_identity)):
+    admin_only(identity)
+    if not coa_management.enabled():
+        raise HTTPException(status_code=503,detail='Corporate account management is not enabled')
+    response.headers['Cache-Control']='no-store'
+    return draft_operation(coa_management.save,identity['username'],payload)
