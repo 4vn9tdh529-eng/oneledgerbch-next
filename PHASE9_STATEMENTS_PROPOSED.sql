@@ -9,7 +9,7 @@ RETURNS TABLE(record_id integer,transaction_id text,period text,account_key text
 LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $$
  WITH base AS MATERIALIZED (
  SELECT t.record_id,t.transaction_id,t.transaction_date,t.notes,t.batch_origin,t.batch_number,t.account_code AS historical,
-  t.debit_amount dr,t.credit_amount cr,
+  t.debit_amount dr,t.credit_amount cr,(t.intercompany_flag=1 OR t.phase5_counterparty IS NOT NULL) AS related,
   CASE WHEN t.posting_month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$' AND left(t.posting_month,4)<>'0000' THEN t.posting_month
    WHEN NULLIF(t.posting_month,'') IS NULL AND left(t.transaction_date,7) ~ '^[0-9]{4}-(0[1-9]|1[0-2])$' AND left(t.transaction_date,4)<>'0000' THEN left(t.transaction_date,7) END AS period,
   NULLIF(t.posting_month,'') IS NULL AS inferred,
@@ -44,6 +44,7 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $$
  SELECT b.period,b.group_key,
   CASE WHEN left(b.group_key,2)='L:' OR bool_or(b.invalid) OR sum(b.dr-b.cr)<>0 THEN 'unclassified'
    WHEN count(*) FILTER(WHERE b.counterpart_class<>'cash')=0 THEN 'transfer'
+   WHEN bool_or(b.related) OR (count(*) FILTER(WHERE b.counterpart_class='cash' AND b.dr>0)>0 AND count(*) FILTER(WHERE b.counterpart_class='cash' AND b.cr>0)>0) THEN 'unclassified'
    WHEN count(DISTINCT b.counterpart_class) FILTER(WHERE b.counterpart_class<>'cash')=1
       THEN min(b.counterpart_class) FILTER(WHERE b.counterpart_class<>'cash')
    ELSE 'unclassified' END AS cash_class,

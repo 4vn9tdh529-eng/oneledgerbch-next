@@ -1,5 +1,8 @@
 # OneLedger project status
 
+## Alpha 2 combined final implementation — 2026-12-08
+- User reported 92 tests passed (zero skipped/failed), Chrome and build passed after journal workspace refinements. Verified local fixes remain to be integrated; no production changes. User approved universal batch numbering and combined its testing with Phase 9 to conserve credits. Source candidates in UNIVERSAL_BATCH_NUMBERS_PLAN.md and PHASE9_PLAN.md; isolated combined rehearsal pending. Alpha 2 ends at Phase 9. Beta 1.0 phases 10–11, Version 1.0 phase 12.
+
 ## Alpha 2 journal workspace UAT refinements — 2026-12-08
 - User reported Phase 5/6/7/8 isolated regression passed (89 tests, 122 posted lines, $98.54 debit/credit movement and $91.89 TB per side); local fixes must be reconciled, not discarded. New source candidate reorganizes CSV and journal workspaces per UAT feedback; see JOURNAL_WORKSPACE_PLAN.md and additive migration. Pending new regression and user acceptance. No production changes.
 

@@ -106,6 +106,8 @@ def build(data,kind,mode,main,other=None):
     if not quality['posted_rows']:
         warnings.append('No posted history through the selected period. Zero balances are not evidence of a complete ledger.')
         out['complete']=False
+    if kind in ('income','trailing','equity'):
+        warnings.append('No explicit closing-entry metadata is available; profit / loss uses net posted account movement for the selected periods.')
     if quality['closing_rows'] and kind in ('income','trailing','equity'):
         warnings.append('Potential closing or retained-earnings adjustment entries found. Without explicit closing metadata, income and equity movements are shown as posted and may include closing transfers.')
         out['complete']=False
@@ -176,7 +178,7 @@ def build(data,kind,mode,main,other=None):
         equity=combine(totals(('equity',),-1),pnl);add('Total equity',equity,'subtotal')
         le=combine(liabilities,equity);add('Total liabilities and equity',le,'total')
         add('Balance check (assets less liabilities and equity)',combine(assets,negative(le)),'check')
-        if any(totals(('other_assets','other_liabilities'))):
+        if any(totals(('other_assets',))) or any(totals(('other_liabilities',))):
             warnings.append('New asset/liability codes without a maturity classification are separately presented.')
     elif kind=='equity':
         heading('Equity accounts (credit less debit)');account_lines('equity',-1)
@@ -185,7 +187,7 @@ def build(data,kind,mode,main,other=None):
         add('Roll-forward difference',[0,0,eq[0]+eq[1]-eq[2]],'check')
         warnings.append('Equity movements are shown by posted account, not assumed to be contributions, dividends or closing transfers. No separate classification of those events is available.')
     elif kind=='cashflow':
-        warnings.append('Direct cash-account movements: seeded cash account 10100 only. Categories use the balanced source transaction’s counterpart accounts; mixed, legacy or ambiguous groups remain unclassified.')
+        warnings.append('Direct cash-account movements use the designated cash and cash equivalents account in the seeded chart. Additional cash accounts require explicit classification. Categories use balanced source transaction counterpart accounts; mixed, intercompany, legacy or ambiguous groups remain unclassified.')
         begin=total(('cash',),('0001-01',month_str(month_num(start)-1))) if month_num(start)>0 else 0
         endcash=total(('cash',),('0001-01',end))
         net=0
