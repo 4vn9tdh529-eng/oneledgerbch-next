@@ -589,3 +589,35 @@ def lookup_journal(response:Response,entity:Annotated[str,Query(pattern=DRAFT_EN
         raise HTTPException(status_code=403,detail='Entity not accessible')
     response.headers['Cache-Control']='no-store'
     return import_operation(journal_search.lookup,identity['username'],entity,kind,batch)
+
+class ImportCorrectionLine(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    account_code: StrictStr=Field(max_length=128)
+    debit_amount: StrictStr=Field(max_length=32)
+    credit_amount: StrictStr=Field(max_length=32)
+    transaction_date: StrictStr=Field(max_length=10)
+    notes: StrictStr=Field(default='',max_length=2000)
+    intercompany_flag: Literal['0','1']='0'
+    counterparty_id: StrictStr=Field(default='',max_length=128)
+
+class ImportCorrection(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    entity: StrictStr=Field(pattern=DRAFT_ENTITY)
+    batch_id: StrictInt=Field(ge=1,le=2147483647)
+    group_no: StrictInt=Field(ge=1,le=5000)
+    revision: StrictInt=Field(ge=1,le=2147483646)
+    comment: StrictStr=Field(min_length=1,max_length=2000)
+    lines:list[ImportCorrectionLine]=Field(min_length=2,max_length=5000)
+
+@app.post('/api/v1/accounting/import-correction')
+def import_correction(payload:ImportCorrection,response:Response,identity=Depends(current_identity)):
+    import_gate(identity,payload.entity,True)
+    response.headers['Cache-Control']='no-store'
+    if '\x00' in payload.comment:
+        raise HTTPException(status_code=422,detail='Invalid comment')
+    try:
+        return import_operation(import_workflow.correct,identity,payload.entity,payload.batch_id,payload.group_no,payload.revision,[l.model_dump() for l in payload.lines],payload.comment)
+    except ImportFormatError as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from None
+    except PermissionError:
+        raise HTTPException(status_code=403,detail='Import correction not accessible') from None
