@@ -7,8 +7,7 @@ type User = {username:string; role:'admin'|'accountant'|'viewer'; entities:strin
 const financial = [
  {url:'/financial-manager/trial-balance',title:'Trial Balance',Icon:Landmark},
  {url:'/financial-manager/general-ledger',title:'General Ledger',Icon:BookOpen},
- {url:'/financial-manager/income-statement',title:'Income Statement',Icon:FileText},
- {url:'/financial-manager/balance-sheet',title:'Balance Sheet',Icon:FileText},
+ {url:'/financial-manager/financial-statements',title:'Financial Statements',Icon:FileText},
 ];
 const mainNav = [
  {url:'/dashboard',title:'Dashboard',Icon:LayoutDashboard},
@@ -45,7 +44,7 @@ export default function Shell({children,user}:{children:React.ReactNode,user:Use
   if (item.corporateOnly) return user?.role === 'admin' || user?.entities.includes('992580');
   return true;
  });
- const liveAccounting = path.startsWith('/journal-entries') || ['/subsidiaries', '/chart-of-accounts', '/erp-mapping','/csv-import'].includes(path) || path.startsWith('/csv-import/source') || path.startsWith('/financial-manager/general-ledger') || path.startsWith('/financial-manager/trial-balance');
+ const liveAccounting = path.startsWith('/journal-entries') || ['/subsidiaries', '/chart-of-accounts', '/erp-mapping','/csv-import'].includes(path) || path.startsWith('/csv-import/source') || path.startsWith('/financial-manager/general-ledger') || path.startsWith('/financial-manager/trial-balance') || path.startsWith('/financial-manager/financial-statements');
  return <div className="app-shell"><aside className="sidebar">
    <div className="brand"><div className="brand-symbol"><Layers3 size={22}/></div><div><div className="brand-title">OneLedger</div><div className="brand-sub">BULLDOG HOLDINGS</div></div></div>
    <div className="nav-caption">WORKSPACE</div><nav>

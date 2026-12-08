@@ -1,1 +1,2 @@
-export default function Page(){return <><div className="heading-line"><div><div className="eyebrow">FINANCIAL MANAGER / INCOME STATEMENT</div><h1>Income Statement</h1><p className="muted">This report will use real posted account balances after secured accounting integration.</p></div></div><div className="warning">Not connected to live data yet. No financial numbers are displayed on this page.</div></>}
+import {redirect} from 'next/navigation';
+export default function LegacyStatement(){redirect('/financial-manager/financial-statements');}
