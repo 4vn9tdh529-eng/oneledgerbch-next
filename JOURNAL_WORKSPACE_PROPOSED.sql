@@ -21,6 +21,7 @@ BEGIN
     AND d.account_mode=CASE WHEN v_corp THEN 'corporate' ELSE 'local' END AND d.erp_tier IS NOT DISTINCT FROM CASE WHEN v_corp THEN NULL ELSE a.erp_tier END) editable
   FROM public.journal_batches b JOIN allowed a ON EXISTS(SELECT 1 FROM public.journal_lines l WHERE l.batch_id=b.batch_id AND l.subsidiary_id=a.entity)
    OR EXISTS(SELECT 1 FROM oneledger_draft_private.drafts d0 WHERE d0.batch_id=b.batch_id AND d0.entity_id=a.entity)
+   OR EXISTS(SELECT 1 FROM public.transactions t WHERE t.batch_origin='journal' AND t.batch_number=b.batch_id AND t.subsidiary_id=a.entity)
   LEFT JOIN oneledger_draft_private.drafts d ON d.batch_id=b.batch_id AND d.entity_id=a.entity
   WHERE b.deleted_at IS NULL AND (b.status='posted' OR (v_role<>'viewer' AND (v_corp OR b.created_by=p_actor)))
     AND (p_tx IS NULL OR EXISTS(SELECT 1 FROM public.transactions t WHERE t.batch_origin='journal' AND t.batch_number=b.batch_id AND t.subsidiary_id=a.entity AND t.transaction_id=p_tx)
@@ -53,7 +54,8 @@ BEGIN
  IF p_kind='journal' THEN
   SELECT b.created_by,b.status INTO v_creator,v_status FROM public.journal_batches b WHERE b.batch_id=p_batch AND b.deleted_at IS NULL
    AND (EXISTS(SELECT 1 FROM public.journal_lines l WHERE l.batch_id=b.batch_id AND l.subsidiary_id=p_entity)
-     OR EXISTS(SELECT 1 FROM oneledger_draft_private.drafts d WHERE d.batch_id=b.batch_id AND d.entity_id=p_entity));
+     OR EXISTS(SELECT 1 FROM oneledger_draft_private.drafts d WHERE d.batch_id=b.batch_id AND d.entity_id=p_entity)
+     OR EXISTS(SELECT 1 FROM public.transactions t WHERE t.batch_origin='journal' AND t.batch_number=b.batch_id AND t.subsidiary_id=p_entity));
  ELSIF p_kind='import' THEN
   SELECT b.uploaded_by,b.status INTO v_creator,v_status FROM public.import_batches b WHERE b.batch_id=p_batch AND b.subsidiary_id=p_entity;
  ELSE RAISE EXCEPTION 'Invalid batch reference' USING ERRCODE='22023'; END IF;

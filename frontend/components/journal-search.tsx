@@ -61,7 +61,7 @@ export default function JournalSearch({catalog,actor,edit,initialBatch,initialEn
     router.push('/journal-entries/edit?'+new URLSearchParams({entity:selected.entity,batch:String(data.batch_id),kind:'journal'}),{scroll:false});
   }catch(e){setError(e instanceof Error?e.message:'Reversal failed');}finally{setReversing(false);}
  };
- const open=(b:Batch)=>{if(edit){router.push(editUrl(b),{scroll:false});}else setSelected(b);};
+ const open=(b:Batch)=>{setSelected(b);};
  return <><div className="heading-line"><div><div className="eyebrow">ACCOUNTING / GENERAL JOURNAL</div><h1>{edit?'Edit Journal Entry':'Look Up Journal Entry'}</h1><p className="muted">{edit?'Find your editable journal batches and request posting.':'Search authorized posted and unposted journal batches.'}</p></div></div>
  <section className="panel"><form onSubmit={e=>{e.preventDefault();setSelected(null);setPage(0);setApplied({...filters});}}><div className="accounting-controls">
  <label>Batch Number <input inputMode="numeric" pattern="[0-9]*" value={filters.batch} onChange={e=>field('batch',e.target.value)}/></label>
