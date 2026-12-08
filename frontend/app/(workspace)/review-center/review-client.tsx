@@ -4,6 +4,7 @@ type Entity={entity_id:string;name:string};
 type Journal={draft_key:string;batch_id:number;revision:number;entity:string;description:string;period:string;
  status:'draft'|'pending_review'|'approved'|'rejected'|'posted';creator:string;counterparty:string|null;
  reviewer:string|null;own:boolean;can_review:boolean;can_reverse:boolean;reverses_batch_id:number|null;
+ review_reason:string|null;can_finalize:boolean;can_reopen:boolean;
  lines:{account:string;debit:string;credit:string;date:string;notes:string}[];
  history:{action:string;actor:string;at:string;comment:string}[]};
 type Action='submit'|'approve'|'reject'|'reopen'|'post';
@@ -11,6 +12,7 @@ export default function ReviewClient({entities,canEdit}:{entities:Entity[];canEd
  const [entity,setEntity]=useState(entities.length===1?entities[0].entity_id:'');
  const [rows,setRows]=useState<Journal[]>([]);
  const [selected,setSelected]=useState('');
+ const [filter,setFilter]=useState('attention');
  const [counterparty,setCounterparty]=useState('');
  const [comment,setComment]=useState('');
  const [reversalDate,setReversalDate]=useState('');
@@ -18,7 +20,9 @@ export default function ReviewClient({entities,canEdit}:{entities:Entity[];canEd
  const [busy,setBusy]=useState(false);
  const [version,setVersion]=useState(0);
  const working=useRef(false);
- const journal=rows.find(r=>r.draft_key===selected);
+ const visible=rows.filter(r=>filter==='all'||(filter==='attention'?['pending_review','approved','rejected'].includes(r.status):r.status===filter));
+ const journal=visible.find(r=>r.draft_key===selected);
+ const reason=(v:string|null)=>v?v.replaceAll('_',' '):'—';
  useEffect(()=>{
   let active=true;setRows([]);setSelected('');setCounterparty('');setComment('');
   if(!entity)return;
@@ -55,27 +59,29 @@ export default function ReviewClient({entities,canEdit}:{entities:Entity[];canEd
   finally{working.current=false;setBusy(false);}
  };
  return <><div className="heading-line"><div><div className="eyebrow">ACCOUNTING / INTERNAL CONTROLS</div><h1>Review Center</h1>
-  <p className="muted">Journal submission, independent intercompany review, posting and history.</p></div><span className="pill">PHASE 5</span></div>
-  <div className="warning">The workflow requires separately approved database migrations. Mapping and import exceptions will be added in Phase 6; consolidation review in Phase 10.</div>
+  <p className="muted">Accounting exceptions, independent review, posting and history.</p></div><span className="pill">PHASE 5</span></div>
+  <div className="warning">Entries awaiting review are not posted. Reviewers must resolve all accounting exceptions before finalizing. Import and consolidation exceptions are later phases.</div>
   <div className="panel"><label>Posting entity <select value={entity} disabled={busy} onChange={e=>{setEntity(e.target.value);setMessage('');}}>
    <option value="">Select entity</option>{entities.map(e=><option key={e.entity_id} value={e.entity_id}>{e.entity_id} — {e.name}</option>)}</select></label>
    <button className="btn" disabled={busy||!entity} onClick={()=>{setMessage('');setVersion(v=>v+1);}}>Refresh</button>
-   <table className="ledger-table"><thead><tr><th>Batch</th><th>Description</th><th>Status</th><th>Counterparty</th><th>Revision</th><th>Action</th></tr></thead>
-   <tbody>{rows.map(r=><tr key={r.draft_key}><td>#{r.batch_id}</td><td>{r.description||'Untitled'}</td><td>{r.status}</td>
-    <td>{r.counterparty||'—'}</td><td>{r.revision}</td><td><button className="btn" disabled={busy} onClick={()=>{setSelected(r.draft_key);setComment('');setCounterparty('');}}>Open</button></td></tr>)}</tbody></table>
-   {entity&&!rows.length&&<p className="muted">No accessible journals loaded.</p>}</div>
+   <label>Status <select value={filter} onChange={e=>{setFilter(e.target.value);setSelected('');}}><option value="attention">Needs attention</option><option value="pending_review">Pending review</option><option value="approved">Approved</option><option value="rejected">Returned / rejected</option><option value="posted">Posted history</option><option value="all">All accessible journals</option></select></label>
+   <table className="ledger-table"><thead><tr><th>Batch</th><th>Description</th><th>Status</th><th>Review reason</th><th>Counterparty</th><th>Revision</th><th>Action</th></tr></thead>
+   <tbody>{visible.map(r=><tr key={r.draft_key}><td>#{r.batch_id}</td><td>{r.description||'Untitled'}</td><td>{r.status}</td>
+    <td>{reason(r.review_reason)}</td><td>{r.counterparty||'—'}</td><td>{r.revision}</td><td><button className="btn" disabled={busy} onClick={()=>{setSelected(r.draft_key);setComment('');setCounterparty('');}}>Open</button></td></tr>)}</tbody></table>
+   {entity&&!visible.length&&<p className="muted">No accessible journals in this view.</p>}</div>
    {journal&&<div className="panel"><h2>Batch #{journal.batch_id} · {journal.status}</h2>
    <p>{journal.reverses_batch_id?'Reverses batch #'+journal.reverses_batch_id+' · ':''}Entity {journal.entity} · period {journal.period} · created by {journal.creator} · reviewer {journal.reviewer||'—'}</p>
+   {journal.review_reason&&<p className="warning">Review reason: {reason(journal.review_reason)}. {journal.status==='pending_review'&&journal.review_reason!=='intercompany'?'Return invalid entries with a correction comment; they cannot be approved as submitted.':''}</p>}
    <table className="ledger-table"><thead><tr><th>Account</th><th>Debit</th><th>Credit</th><th>Date</th><th>Notes</th></tr></thead>
     <tbody>{journal.lines.map((l,i)=><tr key={i}><td>{l.account}</td><td>{l.debit}</td><td>{l.credit}</td><td>{l.date}</td><td>{l.notes}</td></tr>)}</tbody></table>
    {canEdit&&<div className="journal-actions">
     {journal.own&&journal.status==='draft'&&<><label>Intercompany counterparty <input value={counterparty} maxLength={6} disabled={busy} onChange={e=>setCounterparty(e.target.value)}/></label>
      <button className="btn" disabled={busy} onClick={()=>{void act('submit');}}>Submit for Review</button></>}
     <label>Comment <input maxLength={2000} value={comment} disabled={busy} onChange={e=>setComment(e.target.value)}/></label>
-    {journal.can_review&&<><button className="btn primary" disabled={busy} onClick={()=>{void act('approve');}}>Approve</button>
-      <button className="btn danger" disabled={busy} onClick={()=>{void act('reject');}}>Reject</button></>}
-    {journal.own&&['pending_review','approved','rejected'].includes(journal.status)&&<button className="btn" disabled={busy} onClick={()=>{void act('reopen');}}>Reopen Draft</button>}
-    {journal.own&&['draft','approved'].includes(journal.status)&&<button className="btn primary" disabled={busy||(journal.status==='draft'&&!!counterparty.trim())} onClick={()=>{void act('post');}}>Post Saved Journal</button>}
+    {journal.can_review&&<><button className="btn primary" disabled={busy||!!journal.review_reason&&journal.review_reason!=='intercompany'} onClick={()=>{void act('approve');}}>Approve</button>
+      <button className="btn danger" disabled={busy} onClick={()=>{void act('reject');}}>Return / Reject</button></>}
+    {journal.can_reopen&&<button className="btn" disabled={busy} onClick={()=>{void act('reopen');}}>Reopen Draft</button>}
+    {(journal.can_finalize||(journal.own&&journal.status==='draft'))&&<button className="btn primary" disabled={busy||(journal.status==='draft'&&!!counterparty.trim())} onClick={()=>{void act('post');}}>Post Saved Journal</button>}
    </div>}
    {journal.can_reverse&&canEdit&&<div className="journal-actions"><label>Reversal date <input type="date" value={reversalDate} disabled={busy} onChange={e=>setReversalDate(e.target.value)}/></label>
      <button className="btn" disabled={busy||!reversalDate} onClick={()=>{void reverse();}}>Create Reversal Draft</button></div>}

@@ -56,7 +56,7 @@ export default function JournalClient({username,catalog}:{username:string;catalo
     <div className="heading-line"><div><div className="eyebrow">ACCOUNTING / GENERAL JOURNAL</div><h1>Journal Entries</h1>
       <p className="muted">Authorized entity accounts · {catalog.mode==='corporate'?'Corporate chart':'Local ERP chart'}</p></div>
       <span className="pill">DRAFT WORKSPACE</span></div>
-    <div className="warning"><strong>Draft workflow.</strong> Account selection uses approved reference data. Saving a draft never posts it. Use the Review Center to submit or post a saved journal when the workflow is enabled.</div>
+    <div className="warning"><strong>Draft workflow.</strong> Account selection uses approved reference data. Saving a draft never posts it. Post directly here; transactions requiring review are held outside the ledger.</div>
     <div className="panel"><label htmlFor="journal-entity"><strong>Posting entity</strong></label>{' '}
       <select id="journal-entity" value={selected?.entity_id ?? ''} disabled={catalog.entities.length<=1}
         onChange={e=>{if(!catalog.can_edit || !selected || window.confirm('Switch entity? Unsaved worksheet changes will be discarded. Saved drafts and local copies are retained.'))setEntity(e.target.value);}}>
@@ -86,6 +86,7 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
   const pendingKey = useRef<string|null>(null);
   const [month,setMonth] = useState(()=>today().slice(0,7));
   const [description,setDescription] = useState('');
+  const [counterparty,setCounterparty] = useState('');
   const grid = useRef<AgGridReact<Line>>(null);
   const names = useMemo(()=>new Map(accounts.map(a=>[a.code,a.name])),[accounts]);
   const editable = !readOnly && hydrated && !busy;
@@ -131,7 +132,7 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
   const newDraft=()=>{
     if(!editable||!window.confirm('Start a new worksheet? Unsaved changes will be discarded; saved drafts and local copies will remain.'))return;
     grid.current?.api.stopEditing(true);
-    setCurrent(null);pendingKey.current=null;setDescription('');setRows(emptyRows(month));setMessage('New unsaved draft.');
+    setCurrent(null);pendingKey.current=null;setDescription('');setCounterparty('');setRows(emptyRows(month));setMessage('New unsaved draft.');
   };
   const loadDraft=async(key:string)=>{
     if(!draftAvailable||busyRef.current||!window.confirm('Open saved draft? Unsaved worksheet changes will be discarded.'))return;
@@ -144,13 +145,13 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
       const restored:Line[]=item.lines.map((line,i)=>({...line,id:i+1,subsidiary:entity}));
       const padded=[...restored,...Array.from({length:Math.max(0,25-restored.length)},(_,i)=>({...blank(restored.length+i+1,entity),date:item.posting_month+'-01'}))];
       if(!validDraft(padded,entity))throw new Error('Saved draft has an unsupported worksheet format.');
-      setMonth(item.posting_month);setDescription(item.description);setRows(padded);
+      setMonth(item.posting_month);setDescription(item.description);setCounterparty('');setRows(padded);
       setCurrent({draft_key:item.draft_key,batch_id:item.batch_id,revision:item.revision});pendingKey.current=item.draft_key;
       setMessage('Saved draft opened. Verify current account selections before saving.');
     }catch(error){setMessage(error instanceof Error?error.message:'Unable to load draft.');}
     finally{finishBusy();}
   };
-  const savePersistent=async()=>{
+  const savePersistent=async(post=false)=>{
     if(!editable||!draftAvailable||!grid.current||busyRef.current)return;
     grid.current.api.stopEditing();
     const all:Line[]=[];
@@ -167,6 +168,8 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
       if(line.account&&!names.has(line.account)){setMessage('Line '+(index+1)+': select an available account or leave it blank for now.');return;}
       if(!line.date.startsWith(month+'-')){setMessage('Line '+(index+1)+': date must be within posting month.');return;}
     }
+    if(post&&counterparty&&(!/^(?:992580|5090(?:0[1-9]|[1-4][0-9]|50))$/.test(counterparty)||counterparty===entity)){setMessage('Enter a valid different counterparty entity or leave blank.');return;}
+    if(post&&!window.confirm('Request posting? Valid entries post immediately; exceptions are held for independent review.'))return;
     if(!startBusy())return;
     try{
       const key=current?.draft_key??pendingKey.current??crypto.randomUUID();
@@ -174,8 +177,16 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
       const saved=await draftRequest<SaveResult>(new URLSearchParams({action:'save'}),
         {draft_key:key,entity,expected_revision:current?.revision??0,posting_month:month,description,lines});
       setCurrent(saved);setRows(all);setMessage('Draft #'+saved.batch_id+' saved to database · revision '+saved.revision+' · NOT posted.');
+      if(post){
+        const response=await fetch('/api/journal-workflow',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify({entity,draft_key:saved.draft_key,expected_revision:saved.revision,action:'request_post',counterparty:counterparty||null,comment:''})});
+        const result=await response.json();
+        if(!response.ok)throw new Error(result.error||'Posting request failed.');
+        if(!['posted','pending_review'].includes(result.status))throw new Error('Unexpected posting status; verify batch before retrying.');
+        setCurrent(null);pendingKey.current=null;setRows(emptyRows(month));setDescription('');setCounterparty('');
+        setMessage('Batch #'+result.batch_id+(result.status==='posted'?' successfully posted to the ledger.':' submitted to the Review Center — not posted. Reason: '+String(result.review_reason||'review required').replaceAll('_',' ')+'.'));
+      }
       await refreshDrafts();
-    }catch(error){setMessage((error instanceof Error?error.message:'Save failed.')+' Refresh saved drafts before retrying an uncertain save.');}
+    }catch(error){setMessage((error instanceof Error?error.message:'Request failed.')+' Check saved drafts and Review Center before retrying an uncertain request.');await refreshDrafts();}
     finally{finishBusy();}
   };
   const discardPersistent=async()=>{
@@ -185,7 +196,7 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
     try{
       await draftRequest<SaveResult>(new URLSearchParams({action:'discard'}),
         {draft_key:current.draft_key,entity,expected_revision:current.revision});
-      setCurrent(null);pendingKey.current=null;setRows(emptyRows(month));setDescription('');
+      setCurrent(null);pendingKey.current=null;setRows(emptyRows(month));setDescription('');setCounterparty('');
       setMessage('Saved draft discarded. Audit history retained.');await refreshDrafts();
     }catch(error){setMessage(error instanceof Error?error.message:'Discard failed.');}
     finally{finishBusy();}
@@ -269,7 +280,8 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
     <p>{readOnly?'Read-only worksheet or no active accounts.':'Search accounts by code or description. Use arrow keys, Enter or Tab to select. Add rows as needed.'}</p></div>
     <span className="environment">{!hydrated?'LOADING':current?'SAVED DRAFT':'UNSAVED DRAFT'}</span></div>
     <div className="journal-actions"><label>Posting month <input type="month" value={month} disabled={!editable} onChange={e=>setMonth(e.target.value)}/></label>
-      <label>Description <input value={description} maxLength={500} disabled={!editable} onChange={e=>setDescription(e.target.value)}/></label></div>
+      <label>Description <input value={description} maxLength={500} disabled={!editable} onChange={e=>setDescription(e.target.value)}/></label>
+      <label>Intercompany counterparty (if applicable) <input value={counterparty} maxLength={6} inputMode="numeric" disabled={!editable} placeholder="Entity ID" onChange={e=>setCounterparty(e.target.value.trim())}/></label></div>
     <div className="grid-wrap"><AgGridReact<Line> ref={grid} theme={gridTheme} rowData={rows} columnDefs={cols}
       getRowId={p=>String(p.data.id)} defaultColDef={{editable,resizable:true,sortable:false}}
       rowHeight={38} headerHeight={42} singleClickEdit stopEditingWhenCellsLoseFocus onCellValueChanged={onCellValueChanged}/></div>
@@ -280,7 +292,8 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
       <button disabled={!editable||!current||!draftAvailable} className="btn danger" onClick={()=>{void discardPersistent();}}><Trash2 size={16}/> Discard Saved Draft</button>
       <button disabled={!editable||!!current} className="btn" onClick={saveLocalCopy}>Save Local Copy</button>
       <button disabled={!editable||!!current} className="btn" onClick={clearLocalCopy}>Clear Local Copy</button><span className="grow"/>
-      <button disabled={!editable||!draftAvailable} className="btn primary" onClick={()=>{void savePersistent();}}><Save size={16}/> {busy?'Working…':'Save Draft'}</button></div>
+      <button disabled={!editable||!draftAvailable} className="btn" onClick={()=>{void savePersistent();}}><Save size={16}/> Save Draft</button>
+      <button disabled={!editable||!draftAvailable} className="btn primary" onClick={()=>{void savePersistent(true);}}>{busy?'Working…':'Post Journal Entry'}</button></div>
     {message&&<p className="feedback" role="status">{message}</p>}
     </div></>;
 }

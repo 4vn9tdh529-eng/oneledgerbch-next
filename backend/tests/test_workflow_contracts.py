@@ -22,6 +22,13 @@ class WorkflowContractTests(unittest.TestCase):
             with self.subTest(cp=cp),self.assertRaises(ValidationError):
                 self.action(action='submit',counterparty=cp)
 
+    def test_request_post_optional_counterparty(self):
+        self.assertIsNone(self.action(action='request_post').counterparty)
+        self.assertEqual(self.action(action='request_post',counterparty='509024').counterparty,'509024')
+        for cp in ['509004','509000','509051']:
+            with self.subTest(cp=cp),self.assertRaises(ValidationError):
+                self.action(action='request_post',counterparty=cp)
+
     def test_counterparty_not_overridden(self):
         for action in ['post','approve','reject','reopen']:
             with self.subTest(action=action),self.assertRaises(ValidationError):

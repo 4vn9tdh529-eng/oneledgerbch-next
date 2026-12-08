@@ -9,7 +9,7 @@ class JournalAction(BaseModel):
     entity: StrictStr = Field(pattern=ENTITY)
     draft_key: UUID
     expected_revision: StrictInt = Field(ge=1,le=2147483646)
-    action: Literal['submit','approve','reject','reopen','post']
+    action: Literal['submit','approve','reject','reopen','post','request_post']
     counterparty: StrictStr | None = Field(default=None,pattern=ENTITY)
     comment: StrictStr = Field(default='',max_length=2000)
 
@@ -19,6 +19,9 @@ class JournalAction(BaseModel):
             raise ValueError('Invalid comment')
         if self.action == 'submit':
             if not self.counterparty or self.counterparty == self.entity:
+                raise ValueError('Choose another valid counterparty')
+        elif self.action == 'request_post':
+            if self.counterparty == self.entity:
                 raise ValueError('Choose another valid counterparty')
         elif self.counterparty is not None:
             raise ValueError('Counterparty can only be set at submission')

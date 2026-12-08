@@ -19,7 +19,7 @@ export default function AccountEditor({value,accounts,onValueChange,stopEditing,
  const matches=useMemo(()=>{
   const q=norm(query);
   return accounts.filter(a=>!q||norm(a.code).includes(q)||norm(a.name).includes(q)||norm(label(a)).includes(q))
-   .sort((a,b)=>Number(norm(b.code)===q)-Number(norm(a.code)===q)||a.code.localeCompare(b.code)).slice(0,100);
+   .sort((a,b)=>Number([b.code,b.name,label(b)].some(v=>norm(v)===q))-Number([a.code,a.name,label(a)].some(v=>norm(v)===q))||a.code.localeCompare(b.code)).slice(0,100);
  },[accounts,query]);
  const active=Math.min(index,Math.max(0,matches.length-1));
  const exact=(q:string)=>{
