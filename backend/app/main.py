@@ -342,6 +342,25 @@ def discard_journal_draft(payload: DraftDiscard, response: Response, identity=De
 
 from . import journal_workflow
 from .workflow_models import JournalAction, PartnerAlias
+from . import ledger_reporting
+
+@app.get('/api/v1/accounting/ledger-report')
+def ledger_report(response: Response,
+                  entity: Annotated[str,Query(pattern=DRAFT_ENTITY)],
+                  period: Annotated[str,Query(pattern=r'^[0-9]{4}-(0[1-9]|1[0-2])$')],
+                  account: Annotated[str | None,Query(max_length=136)] = None,
+                  offset: Annotated[int,Query(ge=0,le=1000000)] = 0,
+                  limit: Annotated[int,Query(ge=1,le=250)] = 100,
+                  identity=Depends(current_identity)):
+    if not access_for_identity(identity,entity):
+        raise HTTPException(status_code=403,detail='Entity not accessible')
+    if period.startswith('0000') or (account is not None and account!='missing:' and not account.startswith('account:')):
+        raise HTTPException(status_code=422,detail='Invalid report filter')
+    if not ledger_reporting.enabled():
+        raise HTTPException(status_code=503,detail='Ledger reporting is not enabled')
+    response.headers['Cache-Control']='no-store'
+    return draft_operation(ledger_reporting.report,identity['username'],entity,period,account,offset,limit)
+
 
 @app.get('/api/v1/accounting/journal-workflow')
 def journal_workflow_queue(response: Response, entity: Annotated[str,Query(pattern=DRAFT_ENTITY)],identity=Depends(current_identity)):

@@ -50,6 +50,7 @@ export type JournalCatalog = {
 type AccountingPath = '/api/v1/accounting/journal-catalog'
   | '/api/v1/accounting/subsidiaries'
   | '/api/v1/accounting/corporate-accounts'
+  | `/api/v1/accounting/ledger-report?${string}`
   | `/api/v1/admin/erp-mappings/${number}`;
 
 export async function readAccounting<T>(path: AccountingPath): Promise<T | null> {

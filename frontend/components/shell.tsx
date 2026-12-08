@@ -43,7 +43,7 @@ export default function Shell({children,user}:{children:React.ReactNode,user:Use
   if (item.corporateOnly) return user?.role === 'admin' || user?.entities.includes('992580');
   return true;
  });
- const liveAccounting = ['/subsidiaries', '/chart-of-accounts', '/erp-mapping'].includes(path);
+ const liveAccounting = ['/subsidiaries', '/chart-of-accounts', '/erp-mapping'].includes(path) || path.startsWith('/financial-manager/general-ledger') || path.startsWith('/financial-manager/trial-balance');
  return <div className="app-shell"><aside className="sidebar">
    <div className="brand"><div className="brand-symbol"><Layers3 size={22}/></div><div><div className="brand-title">OneLedger</div><div className="brand-sub">BULLDOG HOLDINGS</div></div></div>
    <div className="nav-caption">WORKSPACE</div><nav>
