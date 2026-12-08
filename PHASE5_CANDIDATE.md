@@ -20,3 +20,7 @@ Eight workflow/COA/reversal Pydantic contract tests executed with Pydantic 2.13.
 3. Run all backend tests from backend with pinned requirements; npm ci, npm run lint and npm run build in frontend. Run browser flows against isolated backend and DB with flags ONELEDGER_PERSISTENT_DRAFTS=1, ONELEDGER_JOURNAL_WORKFLOW=1, ONELEDGER_COA_MANAGEMENT=1. Default flags remain off.
 4. Review schema security/ownership, Data API exposure, restricted function execution and advisors. Do not expose any function via Supabase browser RPC. Runtime actor is derived from existing OneLedger session, checked again within functions; the server DB login is a trusted gateway. Consider dedicated write executor role as defense in depth before rollout.
 5. Obtain separate authorization for live migration/deployment after verified backup/restore, independent test results, and review of proposed single entity/counterparty, owner-only draft, independent HQ reviewer, immutable classifications and reversal limits. Operational rollback revokes function execution and retains all records and state, not destructive schema rollback. Keep Alpha 1 production alias unchanged until rollout approval.
+
+## Parallel development handoff
+
+Phase 5 is provisionally closed for feature development only. Acceptance remains pending; see PHASE5_ACCEPTANCE_CHECKLIST.md. Phase 6 may proceed without enabling or deploying Phase 5.

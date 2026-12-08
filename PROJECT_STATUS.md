@@ -157,3 +157,7 @@ Draft UI and allowlisted same-origin server proxy added to Alpha 2 source. Datab
 ## Alpha 2 — Phase 5 source candidate
 
 Review Center, independent intercompany submission/approval/rejection/reopen, transactional posting with audit/ledger links and retry recognition, linked reversal drafts, and administrator COA create/edit/deactivate are implemented as development source and proposed SQL. Eight new request-contract tests passed in isolation (Pydantic 2.13.5; exact file hashes verified). A text replacement defect in staged SQL was corrected before branch publication. PostgreSQL rehearsal harness was added but not run, full frontend build/ASGI/browser verification still pending. See PHASE5_CANDIDATE.md. Phase 5 is NOT acceptance-complete; no live migration/deployment, no feature flags enabled in production. Existing live reporting is not changed. Reversal is limited to new Phase 5 postings; classification and one-counterparty policy are provisional.
+
+## Phase 5 provisional handoff / Phase 6 start
+
+Phase 5 feature development provisionally closed; acceptance checklist remains entirely outstanding. No live migration or deployment approved. Phase 6 begins with offline CSV validation and ten passing isolated tests; original trans.csv unavailable, proposed canonical format requires confirmation. No upload UI, persistence, exception queue, duplicate enforcement or import posting yet. See PHASE5_ACCEPTANCE_CHECKLIST.md and PHASE6_PLAN.md. Preserve Alpha 1 production; do not enable import posting before Phase 5 sign-off.
