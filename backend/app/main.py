@@ -342,13 +342,149 @@ def discard_journal_draft(payload: DraftDiscard, response: Response, identity=De
 
 from . import journal_workflow
 from .workflow_models import JournalAction, PartnerAlias
-from . import ledger_reporting, import_preview
+from . import ledger_reporting, import_preview, import_workflow
 from .import_validation import ImportFormatError, MAX_BYTES as MAX_CSV_BYTES
 
 @app.post('/api/v1/accounting/import-preview')
 async def csv_import_preview(request: Request, response: Response,
     entity: Annotated[str,Query(pattern=DRAFT_ENTITY)],
-    period: Annotated[str,Query(pattern=r'^[0-9]{4}-(0[1-9]|1[0-2])$')],identity=Depends(current_identity)):
+    period: Annotated[str,Query(pattern=r'^[0-9]{4}-(0[1-9]|1[0-2])
+    if entity=='992580' or not access_for_identity(identity,entity,write=True):
+        raise HTTPException(status_code=403,detail='Import entity not accessible')
+    if os.getenv('ONELEDGER_IMPORT_PREVIEW')!='1':
+        raise HTTPException(status_code=503,detail='CSV preview is not enabled')
+    if request.headers.get('content-type','').split(';',1)[0].strip().lower()!='text/csv':
+        raise HTTPException(status_code=415,detail='Upload a CSV file')
+    declared=request.headers.get('content-length')
+    if declared is not None and (not declared.isascii() or not declared.isdecimal() or len(declared)>10):
+        raise HTTPException(status_code=400,detail='Invalid content length')
+    if declared is not None and int(declared)>MAX_CSV_BYTES:
+        raise HTTPException(status_code=413,detail='CSV exceeds 2 MB')
+    raw=bytearray()
+    async for chunk in request.stream():
+        if len(raw)+len(chunk)>MAX_CSV_BYTES:
+            raise HTTPException(status_code=413,detail='CSV exceeds 2 MB')
+        raw.extend(chunk)
+    from starlette.concurrency import run_in_threadpool
+    try:
+        if filename is not None:
+            if os.getenv('ONELEDGER_IMPORT_WORKFLOW')!='1':
+                raise HTTPException(status_code=503,detail='Import staging is not enabled')
+            result=await run_in_threadpool(import_workflow.stage,identity,entity,period,filename,bytes(raw))
+        else:
+            result=await run_in_threadpool(import_preview.preview,identity,entity,period,bytes(raw))
+    except ImportFormatError as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from None
+    except PermissionError:
+        raise HTTPException(status_code=403,detail='Import entity not accessible') from None
+    except psycopg.Error as exc:
+        if exc.sqlstate=='OL409':
+            raise HTTPException(status_code=409,detail='File already exists or import changed') from None
+        if exc.sqlstate=='42501':
+            raise HTTPException(status_code=403,detail='Import not accessible') from None
+        if exc.sqlstate=='22023':
+            raise HTTPException(status_code=422,detail='Invalid import') from None
+        logger.error('CSV preview failed (%s)',type(exc).__name__)
+        raise HTTPException(status_code=503,detail='CSV preview unavailable') from None
+    except (InvalidConfiguration,RuntimeError) as exc:
+        logger.error('CSV preview failed (%s)',type(exc).__name__)
+        raise HTTPException(status_code=503,detail='CSV preview unavailable') from None
+    response.headers['Cache-Control']='no-store'
+    return result
+
+
+@app.get('/api/v1/accounting/ledger-report')
+def ledger_report(response: Response,
+                  entity: Annotated[str,Query(pattern=DRAFT_ENTITY)],
+                  period: Annotated[str,Query(pattern=r'^[0-9]{4}-(0[1-9]|1[0-2])$')],
+                  account: Annotated[str | None,Query(max_length=136)] = None,
+                  offset: Annotated[int,Query(ge=0,le=1000000)] = 0,
+                  limit: Annotated[int,Query(ge=1,le=250)] = 100,
+                  identity=Depends(current_identity)):
+    if not access_for_identity(identity,entity):
+        raise HTTPException(status_code=403,detail='Entity not accessible')
+    if period.startswith('0000') or (account is not None and account!='missing:' and not account.startswith('account:')):
+        raise HTTPException(status_code=422,detail='Invalid report filter')
+    if not ledger_reporting.enabled():
+        raise HTTPException(status_code=503,detail='Ledger reporting is not enabled')
+    response.headers['Cache-Control']='no-store'
+    return draft_operation(ledger_reporting.report,identity['username'],entity,period,account,offset,limit)
+
+
+@app.get('/api/v1/accounting/journal-workflow')
+def journal_workflow_queue(response: Response, entity: Annotated[str,Query(pattern=DRAFT_ENTITY)],identity=Depends(current_identity)):
+    draft_gate(identity,entity)
+    if not journal_workflow.enabled():
+        raise HTTPException(status_code=503,detail='Journal workflow is not enabled')
+    response.headers['Cache-Control']='no-store'
+    return {'journals':draft_operation(journal_workflow.queue,identity['username'],entity)}
+
+@app.get('/api/v1/accounting/journal-workflow/count')
+def journal_review_count(response: Response, identity=Depends(current_identity)):
+    if not journal_workflow.enabled():
+        raise HTTPException(status_code=503,detail='Journal workflow is not enabled')
+    response.headers['Cache-Control']='no-store'
+    return draft_operation(journal_workflow.review_count,identity['username'])
+
+@app.get('/api/v1/accounting/journal-workflow/partners')
+def journal_partner_catalog(response: Response, entity: Annotated[str,Query(pattern=DRAFT_ENTITY)],identity=Depends(current_identity)):
+    draft_gate(identity,entity)
+    if not journal_workflow.enabled():
+        raise HTTPException(status_code=503,detail='Journal workflow is not enabled')
+    response.headers['Cache-Control']='no-store'
+    return draft_operation(journal_workflow.partner_catalog,identity['username'],entity)
+
+@app.post('/api/v1/accounting/journal-workflow/partner-alias')
+def journal_partner_alias(payload:PartnerAlias,response:Response,identity=Depends(current_identity)):
+    if identity['role']!='admin':
+        raise HTTPException(status_code=403,detail='Administrator required')
+    draft_gate(identity,payload.origin_entity,write=True)
+    if not journal_workflow.enabled():
+        raise HTTPException(status_code=503,detail='Journal workflow is not enabled')
+    response.headers['Cache-Control']='no-store'
+    return draft_operation(journal_workflow.partner_alias_add,identity['username'],payload)
+
+@app.post('/api/v1/accounting/journal-workflow')
+def journal_workflow_action(payload:JournalAction,response:Response,identity=Depends(current_identity)):
+    draft_gate(identity,payload.entity,write=True)
+    if not journal_workflow.enabled():
+        raise HTTPException(status_code=503,detail='Journal workflow is not enabled')
+    response.headers['Cache-Control']='no-store'
+    return draft_operation(journal_workflow.act,identity['username'],payload)
+
+
+from . import coa_management
+from .coa_models import CorporateAccountSave
+
+@app.get('/api/v1/admin/corporate-account-management')
+def manage_coa_list(response:Response,identity=Depends(current_identity)):
+    admin_only(identity)
+    if not coa_management.enabled():
+        raise HTTPException(status_code=503,detail='Corporate account management is not enabled')
+    response.headers['Cache-Control']='no-store'
+    return {'accounts':draft_operation(coa_management.list_accounts,identity['username'])}
+
+@app.post('/api/v1/admin/corporate-account-management')
+def manage_coa_save(payload:CorporateAccountSave,response:Response,identity=Depends(current_identity)):
+    admin_only(identity)
+    if not coa_management.enabled():
+        raise HTTPException(status_code=503,detail='Corporate account management is not enabled')
+    response.headers['Cache-Control']='no-store'
+    return draft_operation(coa_management.save,identity['username'],payload)
+
+from .workflow_models import JournalReversal
+
+@app.post('/api/v1/accounting/journal-workflow/reversal')
+def prepare_reversal(payload:JournalReversal,response:Response,identity=Depends(current_identity)):
+    draft_gate(identity,payload.entity,write=True)
+    if identity['role'] != 'admin' and '992580' not in identity['entities']:
+        raise HTTPException(status_code=403,detail='Corporate reversal permission required')
+    if not journal_workflow.enabled():
+        raise HTTPException(status_code=503,detail='Journal workflow is not enabled')
+    response.headers['Cache-Control']='no-store'
+    return draft_operation(journal_workflow.reverse,identity['username'],payload)
+)],
+    filename: Annotated[str | None,Query(min_length=1,max_length=255)]=None,identity=Depends(current_identity)):
     if entity=='992580' or not access_for_identity(identity,entity,write=True):
         raise HTTPException(status_code=403,detail='Import entity not accessible')
     if os.getenv('ONELEDGER_IMPORT_PREVIEW')!='1':
@@ -469,3 +605,50 @@ def prepare_reversal(payload:JournalReversal,response:Response,identity=Depends(
         raise HTTPException(status_code=503,detail='Journal workflow is not enabled')
     response.headers['Cache-Control']='no-store'
     return draft_operation(journal_workflow.reverse,identity['username'],payload)
+
+# Durable imports: authenticated, bounded actions; all financial mutations are private SQL.
+from typing import Literal
+from pydantic import ConfigDict, StrictInt, StrictStr
+class ImportAction(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    entity: StrictStr=Field(pattern=DRAFT_ENTITY)
+    batch_id: StrictInt=Field(ge=1,le=2147483647)
+    revision: StrictInt=Field(ge=1,le=2147483646)
+    action: Literal['request_post','approve','reject','post']
+    comment: StrictStr=Field(default='',max_length=2000)
+
+def import_gate(identity,entity,write=False):
+    if entity=='992580' or not access_for_identity(identity,entity,write=write):
+        raise HTTPException(status_code=403,detail='Import not accessible')
+    if os.getenv('ONELEDGER_IMPORT_WORKFLOW')!='1':
+        raise HTTPException(status_code=503,detail='Import workflow disabled')
+
+def import_operation(fn,*args):
+    try:
+        return fn(*args)
+    except psycopg.Error as exc:
+        if exc.sqlstate in ('OL409','23505'):
+            raise HTTPException(status_code=409,detail='Duplicate source transaction, changed mapping or stale revision. Refresh or revalidate.') from None
+        if exc.sqlstate=='42501':
+            raise HTTPException(status_code=403,detail='Import action not permitted') from None
+        if exc.sqlstate in ('22023','22007','22008','22P02','OL422','OL423'):
+            raise HTTPException(status_code=422,detail='Unresolved import validation, partner or period lock') from None
+        logger.error('Import action failed (%s)',type(exc).__name__)
+    except InvalidConfiguration:
+        pass
+    raise HTTPException(status_code=503,detail='Import service unavailable')
+
+@app.get('/api/v1/accounting/import-batches')
+def import_batches(response:Response,entity:Annotated[str,Query(pattern=DRAFT_ENTITY)],
+ batch:Annotated[int | None,Query(ge=1,le=2147483647)]=None,identity=Depends(current_identity)):
+    import_gate(identity,entity)
+    response.headers['Cache-Control']='no-store'
+    return {'batches':import_operation(import_workflow.read,identity['username'],entity,batch)}
+
+@app.post('/api/v1/accounting/import-batches')
+def import_action(payload:ImportAction,response:Response,identity=Depends(current_identity)):
+    import_gate(identity,payload.entity,True)
+    response.headers['Cache-Control']='no-store'
+    if '\x00' in payload.comment:
+        raise HTTPException(status_code=422,detail='Invalid comment')
+    return import_operation(import_workflow.act,identity['username'],payload.entity,payload.batch_id,payload.revision,payload.action,payload.comment)

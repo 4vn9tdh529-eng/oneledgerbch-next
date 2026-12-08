@@ -3,7 +3,7 @@ from .accounts import db
 from .security import access_for_identity
 from .import_validation import ApprovedMapping, ImportFormatError, validate_csv
 
-def preview(identity, entity, month, raw):
+def preview(identity, entity, month, raw, *, internal=False):
     if entity=='992580' or not access_for_identity(identity,entity,write=True):
         raise PermissionError('Import entity not accessible')
     with db() as c:
@@ -37,7 +37,7 @@ def preview(identity, entity, month, raw):
         # A local user can inspect their submitted data and mapping status, not the corporate COA.
         for row in result['rows']:
             row['mapped']=row['corporate_code'] is not None
-            if not corporate:
+            if not corporate and not internal:
                 row.pop('corporate_code',None)
                 row.pop('mapping_revision',None)
         return result
