@@ -38,7 +38,8 @@ CREATE FUNCTION oneledger_import_private.validate_snapshot(p_entity text,p_month
 RETURNS void LANGUAGE plpgsql SET search_path=pg_catalog AS $$
 DECLARE r jsonb; raw jsonb; v_mapping record; cp text; resolved text; dr numeric; cr numeric; tx text; source_no integer; expected_flag boolean;
 BEGIN
- IF p_snapshot->>'entity' IS DISTINCT FROM p_entity OR p_snapshot->>'posting_month' IS DISTINCT FROM p_month
+ IF p_tier IS NULL OR p_tier NOT BETWEEN 0 AND 4 OR (p_entity='992580') IS DISTINCT FROM (p_tier=0)
+  OR p_snapshot->>'entity' IS DISTINCT FROM p_entity OR p_snapshot->>'posting_month' IS DISTINCT FROM p_month
   OR p_snapshot->>'erp_tier' IS DISTINCT FROM p_tier::text
   OR p_snapshot->'validation_passed' IS DISTINCT FROM 'true'::jsonb
   OR p_snapshot->'issues' IS DISTINCT FROM '[]'::jsonb
@@ -203,6 +204,7 @@ CREATE FUNCTION oneledger_import_private.post_group(p_actor text,b public.import
 RETURNS void LANGUAGE plpgsql SET search_path=pg_catalog AS $$
 DECLARE r jsonb; raw jsonb; v_line integer; v_record integer; v_now text:=statement_timestamp()::text;
 BEGIN
+ IF g.snapshot->'rows'->0->'raw'->>'transaction_id' IS DISTINCT FROM g.transaction_id THEN RAISE EXCEPTION 'Source group changed' USING ERRCODE='OL409'; END IF;
  IF EXISTS(SELECT 1 FROM public.transactions WHERE subsidiary_id=b.subsidiary_id AND transaction_id=g.transaction_id)
  OR EXISTS(SELECT 1 FROM oneledger_import_private.claims WHERE entity=b.subsidiary_id AND transaction_id=g.transaction_id) THEN
   RAISE EXCEPTION 'Duplicate or overlapping source transaction' USING ERRCODE='OL409'; END IF;

@@ -1,8 +1,8 @@
 # OneLedger project status
 
 ## Alpha 2 refinement — 2026-12-08
-- User accepted Phase 5 on roadmap; line-specific vendor change pending isolated verification. Phases 7–8 verified before latest line-specific change. Phase 6 staging/posting candidate pending rehearsal; see PHASE6_PLAN.md.
-- Phase 10 UI refinement (user request): clean up clickable financial amounts, journal/batch references, account codes and drill-down navigation; consistent hover and keyboard focus styling. Preserve accounting controls. Source batch/document drill-down, including CSV provenance, remains pending.
+- User accepted Phase 5 on roadmap; line-specific vendor change pending isolated verification. Phases 7–8 verified before latest line-specific change. Phase 6 expanded candidate includes partial group processing, unified review count, history pagination, HQ, posted source drill-down and reversals; pending rehearsal. See PHASE6_PLAN.md.
+- Phase 10 UI refinement (user request): clean up clickable financial amounts, journal/batch references, account codes and drill-down navigation; consistent hover and keyboard focus styling. Preserve accounting controls. Functional posted CSV source drill-down is coded in Phase 6; clean styling and manual journal drill-down remain Phase 10 refinements.
 
 
 ## Alpha 1 hosted closeout / Alpha 2 preparation — 2026-12-07

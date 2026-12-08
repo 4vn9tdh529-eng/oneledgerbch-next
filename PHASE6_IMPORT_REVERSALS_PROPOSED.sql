@@ -38,7 +38,7 @@ BEGIN
  END IF;
  IF d.reverses_import_batch IS NOT NULL THEN
   SELECT jsonb_agg(jsonb_build_object('record_id',t.record_id,'account',t.account_code,
-   'debit',t.debit_amount,'credit',t.credit_amount,'counterparty',t.phase5_counterparty,'intercompany',t.intercompany_flag) ORDER BY t.record_id),
+   'debit',t.debit_amount,'credit',t.credit_amount,'counterparty',t.phase5_counterparty,'intercompany',t.intercompany_flag,'source',t.source_account_code,'mapping_revision',t.phase5_mapping_revision) ORDER BY t.record_id),
    min(t.phase5_counterparty) INTO original_rows,required_cp
   FROM public.transactions t WHERE t.batch_origin='import' AND t.batch_number=d.reverses_import_batch
    AND t.transaction_id=d.reverses_import_tx AND t.subsidiary_id=d.entity_id;
@@ -126,7 +126,7 @@ BEGIN
   END IF;
   dr:=dr+vd; cr:=cr+vc;
   result:=result||jsonb_build_array(jsonb_build_object('line_id',l.line_id,'account',l.account_code,
-   'source',l.source_account_code,'mapping_revision',mr,'reverses_record_id',reversed_record,'debit',vd,'credit',vc,'date',l.transaction_date,'notes',l.notes)||CASE WHEN d.line_partner_mode THEN jsonb_build_object('line_counterparty',row_cp) ELSE '{}'::jsonb END);
+   'source',CASE WHEN d.reverses_import_batch IS NOT NULL THEN original_line->>'source' ELSE l.source_account_code END,'mapping_revision',CASE WHEN d.reverses_import_batch IS NOT NULL THEN (original_line->>'mapping_revision')::bigint ELSE mr END,'reverses_record_id',reversed_record,'debit',vd,'credit',vc,'date',l.transaction_date,'notes',l.notes)||CASE WHEN d.line_partner_mode THEN jsonb_build_object('line_counterparty',row_cp) ELSE '{}'::jsonb END);
  END LOOP;
  IF pos<2 OR pos>1000 OR pos<>jsonb_array_length(saved->'lines') OR dr<>cr OR dr>999999999999.99 THEN
   RAISE EXCEPTION 'Journal must balance and contain at least two valid lines' USING ERRCODE='22023';
