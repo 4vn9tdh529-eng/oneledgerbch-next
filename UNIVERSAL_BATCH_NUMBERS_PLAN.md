@@ -17,3 +17,10 @@ Approved after the 92-test journal workspace UAT report. Source candidate; no pr
 
 ## Rollback
 Before COMMIT, any migration error rolls back the schema and reservation changes. After COMMIT, previous application code can use the same defaults; do not split the sequence, drop the reservations, reset or renumber existing batches. If database recovery is required, restore the pre-migration backup to a separate isolated instance; reconcile later writes before any cutover. A destructive restore to UAT or production requires explicit approval.
+
+## Combined verification on December 8, 2026
+
+- The restored identity high-water marks were 10 for manual journals and 1 for imports. The shared sequence started at 11. Historical overlap `1` remained searchable by both kinds, with existing ledger, source, audit and reversal references preserved.
+- Verified manual and imported batches across subsidiaries and HQ, both reversal types, exact search, source links, same-number draft and upload retries, and a new number after rollback. Twenty-four concurrent manual and CSV saves across three entities received 24 distinct numbers. Explicit cross-table duplicates and renumbering were rejected. Restricted roles lacked direct reservation and sequence access.
+- Independent SQL matched General Ledger and Trial Balance on both sides. The subsidiary import and linked reversal fixture had eight posted lines, $70.07 of period movement and $5,090.03 of ending balance per side. The HQ import had two lines, $50.05 of movement and $2,683.05 of ending balance per side. The subsidiary manual reversal and pagination fixture had 26 lines, $35.79 of movement and $1,811.44 of ending balance per side.
+- Local UAT began at batch number 11 with its original 568 rows across 34 tables. The combined test, backup and restart results are in [Phase 9 combined verification](PHASE9_PLAN.md#combined-verification-on-december-8-2026).
