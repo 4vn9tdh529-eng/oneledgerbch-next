@@ -302,7 +302,7 @@ BEGIN
  SELECT b.batch_id,jsonb_build_object('batch_id',b.batch_id,'filename',b.filename,'entity',b.subsidiary_id,'period',b.posting_month,
  'status',b.status,'revision',s.revision,'uploader',b.uploaded_by,'comment','','line_count',b.line_count,
  'total_debits',b.total_debits,'total_credits',b.total_credits,'requires_review',s.snapshot->'requires_review','own',b.uploaded_by=p_actor,
- 'corporate',v_mode='corporate','issue_count',(SELECT COALESCE(sum(jsonb_array_length(g.snapshot->'issues')),0) FROM oneledger_import_private.groups g WHERE g.batch_id=b.batch_id AND g.status='blocked'),
+ 'corporate',v_mode='corporate','issue_count',(SELECT COALESCE(sum(greatest(1,jsonb_array_length(g.snapshot->'issues'))),0) FROM oneledger_import_private.groups g WHERE g.batch_id=b.batch_id AND g.status='blocked'),
  'group_counts',(SELECT COALESCE(jsonb_object_agg(c.status,c.n),'{}'::jsonb) FROM (SELECT g.status,count(*) n FROM oneledger_import_private.groups g WHERE g.batch_id=b.batch_id GROUP BY g.status)c),
  'total_batches',count(*) OVER()) || CASE WHEN p_batch IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('groups',
  (SELECT COALESCE(jsonb_agg(jsonb_build_object('group_no',g.group_no,'transaction_id',g.transaction_id,'status',g.status,'revision',g.revision,
@@ -346,7 +346,7 @@ BEGIN
   'source_account',CASE WHEN p_entity='992580' THEN t.account_code ELSE t.source_account_code END,
   'corporate_account',CASE WHEN v_mode='corporate' THEN t.account_code ELSE NULL END,
   'date',t.transaction_date,'debit',t.debit_amount::text,'credit',t.credit_amount::text,'notes',t.notes,'partner',t.phase5_counterparty,'posted_by',t.posted_by,'posted_at',t.posted_at) item
-  FROM public.transactions t LEFT JOIN public.ledger_links k ON k.transaction_record_id=t.record_id AND k.source_type='import' AND k.source_batch_id=p_batch
+  FROM public.transactions t LEFT JOIN LATERAL (SELECT lk.line_id FROM public.ledger_links lk WHERE lk.transaction_record_id=t.record_id AND lk.source_type='import' AND lk.source_batch_id=p_batch ORDER BY lk.line_id LIMIT 1) k ON true
   LEFT JOIN public.import_lines l ON l.line_id=k.line_id AND l.batch_id=p_batch
   WHERE t.subsidiary_id=p_entity AND t.batch_origin='import' AND t.batch_number=p_batch ORDER BY t.record_id LIMIT 100 OFFSET p_offset)z))
  INTO result FROM public.import_batches b WHERE b.batch_id=p_batch AND b.subsidiary_id=p_entity

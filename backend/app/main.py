@@ -544,3 +544,19 @@ def import_source(response:Response,entity:Annotated[str,Query(pattern=DRAFT_ENT
     import_gate(identity,entity)
     response.headers['Cache-Control']='no-store'
     return import_operation(import_workflow.source,identity['username'],entity,batch,offset)
+
+class ImportReversal(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    entity: StrictStr=Field(pattern=DRAFT_ENTITY)
+    batch_id: StrictInt=Field(ge=1,le=2147483647)
+    transaction_id: StrictStr=Field(min_length=1,max_length=128)
+    new_key: UUID
+    reversal_date: StrictStr=Field(pattern=r'^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+
+@app.post('/api/v1/accounting/import-reversal')
+def import_reversal(payload:ImportReversal,response:Response,identity=Depends(current_identity)):
+    import_gate(identity,payload.entity,True)
+    if not access_for_identity(identity,'992580',write=True) or not journal_workflow.enabled():
+        raise HTTPException(status_code=403,detail='Corporate reversal permission required')
+    response.headers['Cache-Control']='no-store'
+    return import_operation(import_workflow.reverse,identity['username'],payload.entity,payload.batch_id,payload.transaction_id,payload.new_key,payload.reversal_date)

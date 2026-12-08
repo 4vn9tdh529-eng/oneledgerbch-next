@@ -28,3 +28,8 @@ def source(actor,entity,batch,offset):
     with db() as c:
         c.execute('SET TRANSACTION READ ONLY')
         return c.execute('SELECT oneledger_import_private.source_batch(%s,%s,%s,%s) AS result',(actor,entity,batch,offset)).fetchone()['result']
+
+def reverse(actor,entity,batch,transaction_id,new_key,reversal_date):
+    with db() as c:
+        return c.execute('SELECT oneledger_import_private.create_reversal(%s,%s,%s,%s,%s::uuid,%s) AS result',
+            (actor,entity,batch,transaction_id,new_key,reversal_date)).fetchone()['result']
