@@ -374,3 +374,15 @@ def manage_coa_save(payload:CorporateAccountSave,response:Response,identity=Depe
         raise HTTPException(status_code=503,detail='Corporate account management is not enabled')
     response.headers['Cache-Control']='no-store'
     return draft_operation(coa_management.save,identity['username'],payload)
+
+from .workflow_models import JournalReversal
+
+@app.post('/api/v1/accounting/journal-workflow/reversal')
+def prepare_reversal(payload:JournalReversal,response:Response,identity=Depends(current_identity)):
+    draft_gate(identity,payload.entity,write=True)
+    if identity['role'] != 'admin' and '992580' not in identity['entities']:
+        raise HTTPException(status_code=403,detail='Corporate reversal permission required')
+    if not journal_workflow.enabled():
+        raise HTTPException(status_code=503,detail='Journal workflow is not enabled')
+    response.headers['Cache-Control']='no-store'
+    return draft_operation(journal_workflow.reverse,identity['username'],payload)

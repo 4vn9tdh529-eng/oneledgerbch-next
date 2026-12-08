@@ -16,3 +16,8 @@ def act(actor,payload):
         return c.execute('SELECT oneledger_draft_private.workflow(%s,%s,%s::uuid,%s,%s,%s,%s) AS result',
           (actor,payload.entity,payload.draft_key,payload.expected_revision,payload.action,
            payload.counterparty,payload.comment)).fetchone()['result']
+
+def reverse(actor,payload):
+    with db() as c:
+        return c.execute('SELECT oneledger_draft_private.create_reversal(%s,%s,%s::uuid,%s::uuid,%s) AS result',
+            (actor,payload.entity,payload.original_key,payload.new_key,payload.reversal_date)).fetchone()['result']

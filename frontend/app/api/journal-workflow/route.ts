@@ -23,7 +23,8 @@ async function forward(request:Request,method:'GET'|'POST'){
   }else{
     if(!hasSameOrigin(request))return reply({error:'Invalid origin'},403);
     const action=query.get('action');
-    if(action!==null)return reply({error:'Unknown action'},404);
+    if(action==='reversal')route+='/reversal';
+    else if(action!==null)return reply({error:'Unknown action'},404);
     if(!request.headers.get('content-type')?.includes('application/json'))return reply({error:'JSON required'},415);
   }
   const token=(await cookies()).get('oneledger_session')?.value;

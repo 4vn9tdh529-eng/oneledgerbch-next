@@ -25,3 +25,17 @@ class JournalAction(BaseModel):
         if self.action in ('approve','reject','reopen') and not self.comment.strip():
             raise ValueError('A comment is required')
         return self
+
+class JournalReversal(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    entity: StrictStr = Field(pattern=ENTITY)
+    original_key: UUID
+    new_key: UUID
+    reversal_date: StrictStr = Field(min_length=10,max_length=10)
+
+    @model_validator(mode='after')
+    def validate_reversal(self):
+        from datetime import date
+        if self.original_key == self.new_key or date.fromisoformat(self.reversal_date).isoformat() != self.reversal_date:
+            raise ValueError('Invalid reversal request')
+        return self

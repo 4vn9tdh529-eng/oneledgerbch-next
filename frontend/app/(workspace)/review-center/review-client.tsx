@@ -3,7 +3,7 @@ import {useEffect,useState,useRef} from 'react';
 type Entity={entity_id:string;name:string};
 type Journal={draft_key:string;batch_id:number;revision:number;entity:string;description:string;period:string;
  status:'draft'|'pending_review'|'approved'|'rejected'|'posted';creator:string;counterparty:string|null;
- reviewer:string|null;own:boolean;can_review:boolean;
+ reviewer:string|null;own:boolean;can_review:boolean;can_reverse:boolean;reverses_batch_id:number|null;
  lines:{account:string;debit:string;credit:string;date:string;notes:string}[];
  history:{action:string;actor:string;at:string;comment:string}[]};
 type Action='submit'|'approve'|'reject'|'reopen'|'post';
@@ -13,6 +13,7 @@ export default function ReviewClient({entities,canEdit}:{entities:Entity[];canEd
  const [selected,setSelected]=useState('');
  const [counterparty,setCounterparty]=useState('');
  const [comment,setComment]=useState('');
+ const [reversalDate,setReversalDate]=useState('');
  const [message,setMessage]=useState('');
  const [busy,setBusy]=useState(false);
  const [version,setVersion]=useState(0);
@@ -42,6 +43,17 @@ export default function ReviewClient({entities,canEdit}:{entities:Entity[];canEd
   }catch(error){setMessage(error instanceof Error?error.message:'Action failed. Refresh before retrying.');}
   finally{working.current=false;setBusy(false);}
  };
+ const reverse=async()=>{
+  if(!journal?.can_reverse||!reversalDate||working.current||!window.confirm('Create an offsetting reversal draft? The original will remain unchanged.'))return;
+  working.current=true;setBusy(true);
+  try{
+   const response=await fetch('/api/journal-workflow?action=reversal',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',
+    body:JSON.stringify({entity,original_key:journal.draft_key,new_key:crypto.randomUUID(),reversal_date:reversalDate})});
+   const data=await response.json();if(!response.ok)throw Error(data.error||'Reversal failed');
+   setMessage('Reversal draft #'+data.batch_id+' created. Open Journal Entries to inspect it, then submit or post it here.');setVersion(v=>v+1);
+  }catch(error){setMessage(error instanceof Error?error.message:'Reversal failed. Refresh before retrying.');}
+  finally{working.current=false;setBusy(false);}
+ };
  return <><div className="heading-line"><div><div className="eyebrow">ACCOUNTING / INTERNAL CONTROLS</div><h1>Review Center</h1>
   <p className="muted">Journal submission, independent intercompany review, posting and history.</p></div><span className="pill">PHASE 5</span></div>
   <div className="warning">The workflow requires separately approved database migrations. Mapping and import exceptions will be added in Phase 6; consolidation review in Phase 10.</div>
@@ -53,7 +65,7 @@ export default function ReviewClient({entities,canEdit}:{entities:Entity[];canEd
     <td>{r.counterparty||'—'}</td><td>{r.revision}</td><td><button className="btn" disabled={busy} onClick={()=>{setSelected(r.draft_key);setComment('');setCounterparty('');}}>Open</button></td></tr>)}</tbody></table>
    {entity&&!rows.length&&<p className="muted">No accessible journals loaded.</p>}</div>
    {journal&&<div className="panel"><h2>Batch #{journal.batch_id} · {journal.status}</h2>
-   <p>Entity {journal.entity} · period {journal.period} · created by {journal.creator} · reviewer {journal.reviewer||'—'}</p>
+   <p>{journal.reverses_batch_id?'Reverses batch #'+journal.reverses_batch_id+' · ':''}Entity {journal.entity} · period {journal.period} · created by {journal.creator} · reviewer {journal.reviewer||'—'}</p>
    <table className="ledger-table"><thead><tr><th>Account</th><th>Debit</th><th>Credit</th><th>Date</th><th>Notes</th></tr></thead>
     <tbody>{journal.lines.map((l,i)=><tr key={i}><td>{l.account}</td><td>{l.debit}</td><td>{l.credit}</td><td>{l.date}</td><td>{l.notes}</td></tr>)}</tbody></table>
    {canEdit&&<div className="journal-actions">
@@ -65,6 +77,8 @@ export default function ReviewClient({entities,canEdit}:{entities:Entity[];canEd
     {journal.own&&['pending_review','approved','rejected'].includes(journal.status)&&<button className="btn" disabled={busy} onClick={()=>{void act('reopen');}}>Reopen Draft</button>}
     {journal.own&&['draft','approved'].includes(journal.status)&&<button className="btn primary" disabled={busy||(journal.status==='draft'&&!!counterparty.trim())} onClick={()=>{void act('post');}}>Post Saved Journal</button>}
    </div>}
+   {journal.can_reverse&&canEdit&&<div className="journal-actions"><label>Reversal date <input type="date" value={reversalDate} disabled={busy} onChange={e=>setReversalDate(e.target.value)}/></label>
+     <button className="btn" disabled={busy||!reversalDate} onClick={()=>{void reverse();}}>Create Reversal Draft</button></div>}
    <h3>Review history</h3><table className="ledger-table"><thead><tr><th>Action</th><th>Actor</th><th>Time</th><th>Comment</th></tr></thead>
     <tbody>{journal.history.map((h,i)=><tr key={i}><td>{h.action}</td><td>{h.actor}</td><td>{h.at}</td><td>{h.comment}</td></tr>)}</tbody></table>
    </div>}{message&&<p className="feedback" role="status">{message}</p>}</>;
