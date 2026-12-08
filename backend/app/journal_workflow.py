@@ -21,3 +21,8 @@ def reverse(actor,payload):
     with db() as c:
         return c.execute('SELECT oneledger_draft_private.create_reversal(%s,%s,%s::uuid,%s::uuid,%s) AS result',
             (actor,payload.entity,payload.original_key,payload.new_key,payload.reversal_date)).fetchone()['result']
+
+def review_count(actor):
+    with db() as c:
+        c.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
+        return c.execute('SELECT oneledger_draft_private.review_count(%s) AS result',(actor,)).fetchone()['result']

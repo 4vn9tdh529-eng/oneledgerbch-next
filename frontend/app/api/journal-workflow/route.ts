@@ -14,7 +14,10 @@ async function forward(request:Request,method:'GET'|'POST'){
   const query=new URL(request.url).searchParams;
   let route=basePath;
   let body:string|undefined;
-  if(method==='GET'){
+  if(method==='GET'&&query.get('action')==='count'){
+    if(query.size!==1)return reply({error:'Invalid count request'},400);
+    route+='/count';
+  }else if(method==='GET'){
     const entity=query.get('entity')??'',key=query.get('draft_key');
     if(!ENTITY.test(entity)||(key!==null&&!KEY.test(key)))return reply({error:'Invalid draft reference'},400);
     const clean=new URLSearchParams({entity});

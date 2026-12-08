@@ -351,6 +351,13 @@ def journal_workflow_queue(response: Response, entity: Annotated[str,Query(patte
     response.headers['Cache-Control']='no-store'
     return {'journals':draft_operation(journal_workflow.queue,identity['username'],entity)}
 
+@app.get('/api/v1/accounting/journal-workflow/count')
+def journal_review_count(response: Response, identity=Depends(current_identity)):
+    if not journal_workflow.enabled():
+        raise HTTPException(status_code=503,detail='Journal workflow is not enabled')
+    response.headers['Cache-Control']='no-store'
+    return draft_operation(journal_workflow.review_count,identity['username'])
+
 @app.post('/api/v1/accounting/journal-workflow')
 def journal_workflow_action(payload:JournalAction,response:Response,identity=Depends(current_identity)):
     draft_gate(identity,payload.entity,write=True)
