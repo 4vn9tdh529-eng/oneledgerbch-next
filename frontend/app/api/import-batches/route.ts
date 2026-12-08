@@ -9,7 +9,7 @@ async function forward(request:Request,method:'GET'|'POST'){
  const q=new URL(request.url).searchParams;
  let body:string|undefined;
  if(method==='GET'){
-  if(!/^5090(?:0[1-9]|[1-4][0-9]|50)$/.test(q.get('entity')??'')||(q.has('batch')&&!/^\d{1,10}$/.test(q.get('batch')??'')))return reply({error:'Invalid import reference'},400);
+  if(!/^(?:992580|5090(?:0[1-9]|[1-4][0-9]|50))$/.test(q.get('entity')??'')||(q.has('batch')&&!/^\d{1,10}$/.test(q.get('batch')??'')))return reply({error:'Invalid import reference'},400);
  }else{
   if(!hasSameOrigin(request))return reply({error:'Invalid origin'},403);
   if(request.headers.get('content-type')?.split(';')[0]!=='application/json')return reply({error:'JSON required'},415);
