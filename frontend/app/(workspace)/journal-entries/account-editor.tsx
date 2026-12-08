@@ -8,7 +8,7 @@ const label=(a:Account)=>a.code+' - '+a.name;
 const norm=(s:string)=>s.trim().toLocaleLowerCase();
 
 /** The editor emits only exact authorized codes, never the displayed label. */
-export default function AccountEditor({value,accounts,onValueChange,stopEditing,onKeyDown,eventKey}:Props){
+export default function AccountEditor({value,accounts,onValueChange,stopEditing,api,eventKey}:Props){
  const typed=eventKey?.length===1?eventKey:null;
  const original=accounts.find(a=>a.code===value);
  const [query,setQuery]=useState(typed??(original?label(original):''));
@@ -40,26 +40,40 @@ export default function AccountEditor({value,accounts,onValueChange,stopEditing,
  useEffect(()=>{list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({block:'nearest'});},[active,query]);
  const update=(q:string)=>{setQuery(q);setIndex(0);onValueChange(exact(q));};
  const choose=(account:Account)=>{onValueChange(account.code);};
+ // AG Grid's native popup listener runs before React's delegated bubbling listener.
+ // Handle keys at the input itself, before they reach the popup. Commit the code
+ // before invoking grid navigation; never send the same key back through the popup.
+ useEffect(()=>{
+  const el=input.current;
+  if(!el)return;
+  const handle=(event:KeyboardEvent)=>{
+   event.stopPropagation();
+   if(event.isComposing)return;
+   if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+    event.preventDefault();
+    setIndex(i=>Math.max(0,Math.min(matches.length-1,i+(event.key==='ArrowDown'?1:-1))));return;
+   }
+   if(event.key==='Escape'){
+    event.preventDefault();api.stopEditing(true);return;
+   }
+   if(event.key==='Enter'||event.key==='Tab'){
+    event.preventDefault();
+    if(query.trim()&&!matches[active])return;
+    onValueChange(query.trim()?matches[active].code:'');
+    stopEditing(true);
+    if(event.key==='Tab'){
+     if(event.shiftKey)api.tabToPreviousCell();else api.tabToNextCell();
+    }
+   }
+  };
+  el.addEventListener('keydown',handle);
+  return()=>el.removeEventListener('keydown',handle);
+ },[active,api,matches,onValueChange,query,stopEditing]);
  return <div style={{background:'#fff',color:'#223147',padding:8,minWidth:300,maxWidth:460,border:'1px solid #cbd5e1',borderRadius:6}}>
   <input ref={input} role="combobox" aria-label="Search account code or description" aria-expanded="true"
    aria-controls={listId} aria-autocomplete="list" aria-activedescendant={matches.length?listId+'-'+active:undefined}
    value={query} placeholder="Type account code or description" style={{width:'100%'}}
-   onChange={e=>update(e.target.value)}
-   onKeyDown={e=>{
-    if(e.key==='ArrowDown'||e.key==='ArrowUp'){
-     e.preventDefault();e.stopPropagation();
-     setIndex(i=>Math.max(0,Math.min(matches.length-1,i+(e.key==='ArrowDown'?1:-1))));return;
-    }
-    if(e.key==='Enter'||e.key==='Tab'){
-     e.preventDefault();e.stopPropagation();
-     if(matches[active]&&query.trim())choose(matches[active]);
-     if(e.key==='Tab')onKeyDown(e.nativeEvent);
-     else stopEditing();
-     return;
-    }
-    if(e.key==='Escape'){e.stopPropagation();onKeyDown(e.nativeEvent);return;}
-    e.stopPropagation();
-   }}/>
+   onChange={e=>update(e.target.value)}/>
   <div id={listId} ref={list} role="listbox" style={{maxHeight:240,overflowY:'auto',marginTop:4}}>
    {matches.map((a,i)=><div key={a.code} id={listId+'-'+i} role="option" aria-selected={i===active}
     style={{padding:'7px 8px',cursor:'pointer',background:i===active?'#e8f0f8':'#fff'}}
