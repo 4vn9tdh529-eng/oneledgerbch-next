@@ -16,6 +16,7 @@ class DraftLine(BaseModel):
     credit: StrictStr = Field(max_length=15)
     notes: StrictStr = Field(max_length=2000)
     date: StrictStr = Field(min_length=10, max_length=10)
+    partner_entity: StrictStr | None = Field(default=None,pattern=ENTITY)
 
     @field_validator('account', 'notes')
     @classmethod
@@ -54,6 +55,7 @@ class DraftSave(BaseModel):
     posting_month: StrictStr = Field(pattern=MONTH)
     description: StrictStr = Field(max_length=500)
     lines: list[DraftLine] = Field(max_length=1000)
+    line_partner_mode: StrictBool = False
     manual_intercompany: StrictBool | None = None
     partner_entity: StrictStr | None = Field(default=None,pattern=ENTITY)
 
@@ -66,6 +68,12 @@ class DraftSave(BaseModel):
 
     @model_validator(mode='after')
     def validate_month(self):
+        partners = {line.partner_entity for line in self.lines if line.partner_entity is not None}
+        if self.line_partner_mode:
+            if self.manual_intercompany is None or self.partner_entity is not None or self.entity in partners or len(partners)>1:
+                raise ValueError('Choose at most one valid partner per journal')
+        elif partners:
+            raise ValueError('Line partner mode required')
         if self.partner_entity == self.entity or (self.partner_entity is not None and self.manual_intercompany is None):
             raise ValueError('Invalid partner selection')
         if self.posting_month.startswith('0000') or any(

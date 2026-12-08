@@ -5,7 +5,7 @@ type Journal={draft_key:string;batch_id:number;revision:number;entity:string;des
  status:'draft'|'pending_review'|'approved'|'rejected'|'posted';creator:string;counterparty:string|null;
  reviewer:string|null;own:boolean;can_review:boolean;can_reverse:boolean;reverses_batch_id:number|null;
  review_reason:string|null;can_finalize:boolean;can_reopen:boolean;can_comment:boolean;returned?:boolean;can_identify_partner?:boolean;
- lines:{account:string;debit:string;credit:string;date:string;notes:string}[];
+ lines:{partner_entity?:string|null;account:string;debit:string;credit:string;date:string;notes:string}[];
  history:{action:string;actor:string;at:string;comment:string}[]};
 type Action='submit'|'approve'|'reject'|'reopen'|'post'|'comment'|'identify_partner';
 export default function ReviewClient({entities,canEdit}:{entities:Entity[];canEdit:boolean}){
@@ -73,8 +73,8 @@ export default function ReviewClient({entities,canEdit}:{entities:Entity[];canEd
    {journal&&<div className="panel"><h2>Batch #{journal.batch_id} · {journal.status==='rejected'?'Returned for Correction':journal.status}</h2>
    <p>{journal.reverses_batch_id?'Reverses batch #'+journal.reverses_batch_id+' · ':''}Entity {journal.entity} · period {journal.period} · created by {journal.creator} · reviewer {journal.reviewer||'—'}</p>
    {journal.review_reason&&<p className="warning">Review reason: {reason(journal.review_reason)}. {journal.status==='pending_review'&&!['intercompany','returned_for_correction'].includes(journal.review_reason)?'Return invalid entries with a correction comment; they cannot be approved as submitted.':''}</p>}
-   <table className="ledger-table"><thead><tr><th>Account</th><th>Debit</th><th>Credit</th><th>Date</th><th>Notes</th></tr></thead>
-    <tbody>{journal.lines.map((l,i)=><tr key={i}><td>{l.account}</td><td>{l.debit}</td><td>{l.credit}</td><td>{l.date}</td><td>{l.notes}</td></tr>)}</tbody></table>
+   <table className="ledger-table"><thead><tr><th>Account</th><th>Partner</th><th>Debit</th><th>Credit</th><th>Date</th><th>Notes</th></tr></thead>
+    <tbody>{journal.lines.map((l,i)=><tr key={i}><td>{l.account}</td><td>{l.partner_entity??'—'}</td><td>{l.debit}</td><td>{l.credit}</td><td>{l.date}</td><td>{l.notes}</td></tr>)}</tbody></table>
    {canEdit&&<div className="journal-actions">
     {journal.own&&journal.status==='draft'&&<p className="muted">Open this draft in Journal Entries to save and request posting.</p>}
     {journal.can_identify_partner&&<><label>Verified counterparty ID <input value={counterparty} maxLength={6} disabled={busy} onChange={e=>setCounterparty(e.target.value)}/></label><button className="btn" disabled={busy||!counterparty.trim()||!comment.trim()} onClick={()=>{void act('identify_partner');}}>Verify Partner</button></>}

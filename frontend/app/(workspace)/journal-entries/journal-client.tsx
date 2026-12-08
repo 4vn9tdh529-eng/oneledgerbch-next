@@ -8,19 +8,20 @@ import AccountEditor from './account-editor';
 
 ModuleRegistry.registerModules([AllCommunityModule]);
 const gridTheme = themeQuartz.withParams({accentColor:'#315779',backgroundColor:'#ffffff',headerBackgroundColor:'#f1f5f9',foregroundColor:'#223147',fontSize:13,spacing:7,rowBorder:true});
-type Line = {id:number; subsidiary:string; account:string; debit:string; credit:string; notes:string; date:string};
+type Line = {id:number; subsidiary:string; account:string; debit:string; credit:string; notes:string; date:string; partner_entity?:string|null};
 type Account = {code:string; name:string};
 type Partner = {entity_id:string;code:string;name:string;aliases:string[]};
 type PartnerCatalog = {partners:Partner[];intercompany_accounts:string[]};
 type ReturnDetails = {actor:string;comment:string;at:string};
-type DraftSummary = {draft_key:string; batch_id:number; revision:number; posting_month:string; description:string; modified_at:string; status?:'draft'|'rejected'; returned?:boolean; needs_correction_save?:boolean; return_details?:ReturnDetails|null; counterparty?:string|null;manual_intercompany?:boolean};
-type StoredLine = Pick<Line,'account'|'debit'|'credit'|'notes'|'date'>;
+type DraftSummary = {draft_key:string; batch_id:number; revision:number; posting_month:string; description:string; modified_at:string; status?:'draft'|'rejected'; returned?:boolean; needs_correction_save?:boolean; return_details?:ReturnDetails|null; counterparty?:string|null;manual_intercompany?:boolean;line_partner_mode?:boolean};
+type StoredLine = Pick<Line,'account'|'debit'|'credit'|'notes'|'date'|'partner_entity'>;
 type StoredDraft = DraftSummary & {lines:StoredLine[]};
 type SaveResult = {draft_key:string; batch_id:number; revision:number};
 // Same projection for persistence and dirty-state detection.
-const journalLines = (rows:Line[]):StoredLine[] => rows.filter(row=>row.account||row.notes.trim()||row.debit!==''||row.credit!=='')
-  .map(({account,debit,credit,notes,date})=>({account,debit,credit,notes,date}));
-const fingerprint = (month:string,description:string,rows:Line[],flag:boolean,partner:string) => JSON.stringify([month,description,journalLines(rows),flag,partner]);
+const journalLines = (rows:Line[]):StoredLine[] => rows.filter(row=>row.account||row.notes.trim()||row.debit!==''||row.credit!==''||row.partner_entity)
+  .map(({account,debit,credit,notes,date,partner_entity})=>({account,debit,credit,notes,date,partner_entity:partner_entity||null}));
+const fingerprint = (month:string,description:string,rows:Line[],flag:boolean) => JSON.stringify([month,description,journalLines(rows),flag]);
+const selectedPartners=(rows:Line[])=>[...new Set(rows.map(row=>row.partner_entity).filter((p):p is string=>!!p))];
 const draftEndpoint = '/api/journal-drafts';
 async function draftRequest<T>(query:URLSearchParams, payload?:unknown):Promise<T>{
   const res=await fetch(draftEndpoint+'?'+query.toString(),{method:payload===undefined?'GET':'POST',
@@ -96,9 +97,6 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
   const pendingKey = useRef<string|null>(null);
   const [month,setMonth] = useState(()=>today().slice(0,7));
   const [description,setDescription] = useState('');
-  const [counterparty,setCounterpartyState] = useState('');
-  const partnerRef=useRef('');
-  const setCounterparty=(value:string)=>{partnerRef.current=value;setCounterpartyState(value);};
   const [manualIC,setManualIC]=useState(false);
   const [partnerCatalog,setPartnerCatalog]=useState<PartnerCatalog|null>(null);
   const [partnerError,setPartnerError]=useState('');
@@ -112,13 +110,14 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
   },[entity]);
   const icAccounts=useMemo(()=>new Set(partnerCatalog?.intercompany_accounts??[]),[partnerCatalog]);
   const detected=rows.some(row=>icAccounts.has(row.account));
-  const showPartner=manualIC||detected||!!counterparty;
+  const hasTaggedRows=rows.some(row=>!!row.partner_entity);
+  const showPartner=manualIC||detected||hasTaggedRows;
   const partnerOptions=useMemo(()=> (partnerCatalog?.partners??[]).map(p=>({code:p.entity_id,name:[p.code,p.name].join(' · '),searchTerms:[p.code,p.name,...p.aliases]})),[partnerCatalog]);
   const partnerNames=useMemo(()=>new Map((partnerCatalog?.partners??[]).map(p=>[p.entity_id,p.code+' — '+p.entity_id])),[partnerCatalog]);
   const grid = useRef<AgGridReact<Line>>(null);
   const names = useMemo(()=>new Map(accounts.map(a=>[a.code,a.name])),[accounts]);
   const editable = !readOnly && hydrated && !busy;
-  const savedAndUnchanged = !returnedUnsaved && !!current && savedFingerprint!==null && savedFingerprint===fingerprint(month,description,rows,manualIC,counterparty);
+  const savedAndUnchanged = !returnedUnsaved && !!current && savedFingerprint!==null && savedFingerprint===fingerprint(month,description,rows,manualIC);
   useEffect(()=>{
     if (readOnly) {setRows(initial(entity));setHydrated(true);return;}
     try{
@@ -161,7 +160,7 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
   const newDraft=()=>{
     if(!editable||!window.confirm('Start a new worksheet? Unsaved changes will be discarded; saved drafts and local copies will remain.'))return;
     grid.current?.api.stopEditing(true);
-    setCurrent(null);setSavedFingerprint(null);setReturnDetails(null);setReturnedUnsaved(false);pendingKey.current=null;setDescription('');setCounterparty('');setManualIC(false);setRows(emptyRows(month));setMessage('New unsaved draft.');
+    setCurrent(null);setSavedFingerprint(null);setReturnDetails(null);setReturnedUnsaved(false);pendingKey.current=null;setDescription('');setManualIC(false);setRows(emptyRows(month));setMessage('New unsaved draft.');
   };
   const loadDraft=async(key:string)=>{
     if(!draftAvailable||busyRef.current||!window.confirm('Open saved draft? Unsaved worksheet changes will be discarded.'))return;
@@ -174,10 +173,10 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
       const restored:Line[]=item.lines.map((line,i)=>({...line,id:i+1,subsidiary:entity}));
       const padded=[...restored,...Array.from({length:Math.max(0,25-restored.length)},(_,i)=>({...blank(restored.length+i+1,entity),date:item.posting_month+'-01'}))];
       if(!validDraft(padded,entity))throw new Error('Saved draft has an unsupported worksheet format.');
-      setMonth(item.posting_month);setDescription(item.description);setCounterparty(item.counterparty??'');setManualIC(!!item.manual_intercompany);setRows(padded);
+      setMonth(item.posting_month);setDescription(item.description);setManualIC(!!item.manual_intercompany||(!item.line_partner_mode&&!!item.counterparty));setRows(padded);
       setReturnDetails(item.returned?item.return_details??null:null);setReturnedUnsaved(!!item.needs_correction_save);
-      setCurrent({draft_key:item.draft_key,batch_id:item.batch_id,revision:item.revision});setSavedFingerprint(item.needs_correction_save?null:fingerprint(item.posting_month,item.description,padded,!!item.manual_intercompany,item.counterparty??''));pendingKey.current=item.draft_key;
-      setMessage(item.needs_correction_save?'Returned for correction. Review the explanation, correct and save the draft before resubmitting.':'Saved draft opened. Save any changes before posting.');
+      setCurrent({draft_key:item.draft_key,batch_id:item.batch_id,revision:item.revision});setSavedFingerprint(item.needs_correction_save||!item.line_partner_mode?null:fingerprint(item.posting_month,item.description,padded,!!item.manual_intercompany));pendingKey.current=item.draft_key;
+      setMessage(item.needs_correction_save?'Returned for correction. Review the explanation, correct and save the draft before resubmitting.':!item.line_partner_mode&&item.counterparty?'Legacy draft: previous partner '+item.counterparty+'. Select applicable lines and save before posting.':'Saved draft opened. Save any changes before posting.');
     }catch(error){setMessage(error instanceof Error?error.message:'Unable to load draft.');}
     finally{finishBusy();}
   };
@@ -188,7 +187,8 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
     grid.current.api.forEachNode(node=>{if(node.data)all.push({...node.data});});
     if(!validDraft(all,entity)){setMessage('Worksheet data is invalid.');return;}
     const lines=journalLines(all);
-    const partner=partnerRef.current;
+    const partners=selectedPartners(all);
+    if(partners.length>1){setMessage('Use a separate journal for each different partner. Ordinary lines may be left blank.');return;}
     if(!/^[0-9]{4}-(?:0[1-9]|1[0-2])$/.test(month)||month.startsWith('0000')){
       setMessage('Select a valid posting month.');return;
     }
@@ -203,8 +203,8 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
       const key=current?.draft_key??pendingKey.current??crypto.randomUUID();
       pendingKey.current=key;
       const saved=await draftRequest<SaveResult>(new URLSearchParams({action:'save'}),
-        {draft_key:key,entity,expected_revision:current?.revision??0,posting_month:month,description,lines,manual_intercompany:manualIC,partner_entity:partner||null});
-      setCurrent(saved);setRows(all);setSavedFingerprint(fingerprint(month,description,all,manualIC,partner));setReturnedUnsaved(false);
+        {draft_key:key,entity,expected_revision:current?.revision??0,posting_month:month,description,lines,manual_intercompany:manualIC,line_partner_mode:true});
+      setCurrent(saved);setRows(all);setSavedFingerprint(fingerprint(month,description,all,manualIC));setReturnedUnsaved(false);
       setMessage('Draft #'+saved.batch_id+' saved to database · revision '+saved.revision+' · Ready to request posting.');
       await refreshDrafts();
     }catch(error){setMessage((error instanceof Error?error.message:'Save failed.')+' Check saved drafts before retrying an uncertain save.');await refreshDrafts();}
@@ -216,10 +216,10 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
     grid.current.api.stopEditing();
     const all:Line[]=[];
     grid.current.api.forEachNode(node=>{if(node.data)all.push({...node.data});});
-    if(!validDraft(all,entity)||savedFingerprint===null||fingerprint(month,description,all,manualIC,partnerRef.current)!==savedFingerprint){
+    if(!validDraft(all,entity)||savedFingerprint===null||fingerprint(month,description,all,manualIC)!==savedFingerprint){
       setRows(all);setMessage('Save your changes before posting.');return;
     }
-    const partner=partnerRef.current;
+    const partner=selectedPartners(all)[0]??'';
     if(partner&&(!/^(?:992580|5090(?:0[1-9]|[1-4][0-9]|50))$/.test(partner)||partner===entity)){
       setMessage('Enter a valid different counterparty entity or leave blank.');return;
     }
@@ -232,7 +232,7 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
       const result=await response.json();
       if(!response.ok)throw new Error(result.error||'Posting request failed.');
       if(!['posted','pending_review'].includes(result.status))throw new Error('Unexpected posting status; verify batch before retrying.');
-      setCurrent(null);setSavedFingerprint(null);setReturnDetails(null);setReturnedUnsaved(false);pendingKey.current=null;setRows(emptyRows(month));setDescription('');setCounterparty('');setManualIC(false);
+      setCurrent(null);setSavedFingerprint(null);setReturnDetails(null);setReturnedUnsaved(false);pendingKey.current=null;setRows(emptyRows(month));setDescription('');setManualIC(false);
       setMessage('Batch #'+result.batch_id+(result.status==='posted'?' successfully posted to the ledger.':' submitted to the Review Center — not posted. Reason: '+String(result.review_reason||'review required').replaceAll('_',' ')+'.'));
       window.dispatchEvent(new Event('oneledger:review-changed'));await refreshDrafts();
     }catch(error){setMessage((error instanceof Error?error.message:'Request failed.')+' Check saved drafts and Review Center before retrying an uncertain request.');await refreshDrafts();}
@@ -245,7 +245,7 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
     try{
       await draftRequest<SaveResult>(new URLSearchParams({action:'discard'}),
         {draft_key:current.draft_key,entity,expected_revision:current.revision});
-      setCurrent(null);setSavedFingerprint(null);setReturnDetails(null);setReturnedUnsaved(false);pendingKey.current=null;setRows(emptyRows(month));setDescription('');setCounterparty('');setManualIC(false);
+      setCurrent(null);setSavedFingerprint(null);setReturnDetails(null);setReturnedUnsaved(false);pendingKey.current=null;setRows(emptyRows(month));setDescription('');setManualIC(false);
       setMessage('Saved draft discarded. Audit history retained.');await refreshDrafts();
     }catch(error){setMessage(error instanceof Error?error.message:'Discard failed.');}
     finally{finishBusy();}
@@ -260,8 +260,8 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
     {field:'subsidiary',headerName:'Subsidiary ID',minWidth:135,width:155,editable:false},
     ...(showPartner?[{colId:'partner',headerName:'Vendor / Partner',minWidth:175,width:210,cellDataType:false,
       editable:editable&&!!partnerCatalog,cellEditor:AccountEditor,cellEditorPopup:true,cellEditorPopupPosition:'under' as const,cellEditorParams:{accounts:partnerOptions},
-      valueGetter:()=>partnerRef.current,valueSetter:p=>{setCounterparty(String(p.newValue??''));p.api.refreshCells({columns:['partner'],force:true});return true;},
-      valueFormatter:p=>partnerNames.get(String(p.value??''))??String(p.value??''),tooltipValueGetter:()=> 'One partner per journal. Search subsidiary ID, vendor code or name.'} satisfies ColDef<Line>]:[]),
+      field:'partner_entity',valueSetter:p=>{if(!p.data)return false;p.data.partner_entity=String(p.newValue??'')||null;return true;},
+      valueFormatter:p=>partnerNames.get(String(p.value??''))??String(p.value??''),tooltipValueGetter:()=> 'Select a partner only on applicable lines. Leave ordinary lines blank.'} satisfies ColDef<Line>]:[]),
     {field:'account',headerName:'Account',minWidth:240,width:270,cellDataType:false,cellEditor:AccountEditor,
       cellEditorPopup:true,cellEditorPopupPosition:'under',cellEditorParams:{accounts},
       valueFormatter:p=>p.value ? (names.has(String(p.value))?String(p.value)+' - '+names.get(String(p.value)):String(p.value)+' - Account unavailable'):'',
@@ -335,9 +335,9 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
     {returnDetails&&<div className="warning"><strong>Returned for correction</strong><p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{returnDetails.comment}</p><p className="muted">{returnDetails.actor} · {returnDetails.at}</p><p>Save corrections, then request posting again for independent review.</p></div>}
     <div className="journal-actions"><label>Posting month <input type="month" value={month} disabled={!editable} onChange={e=>setMonth(e.target.value)}/></label>
       <label>Description <input value={description} maxLength={500} disabled={!editable} onChange={e=>setDescription(e.target.value)}/></label>
-      <label><input type="checkbox" checked={showPartner} disabled={!editable||detected} onChange={e=>{setManualIC(e.target.checked);if(!e.target.checked)setCounterparty('');}}/> Intercompany transaction</label></div>
+      <label><input type="checkbox" checked={showPartner} disabled={!editable||detected||hasTaggedRows} onChange={e=>setManualIC(e.target.checked)}/> Intercompany transaction</label></div>
     {partnerError&&<p className="warning">{partnerError}</p>}
-    {showPartner&&<p className="muted">{detected?'Intercompany account detected. ':''}Search by vendor code or subsidiary ID in the Vendor / Partner column. One partner applies to the whole journal; if unknown, leave blank for corporate review.</p>}
+    {showPartner&&<p className="muted">{detected?'Intercompany account detected. ':''}Search by vendor code or subsidiary ID in the Vendor / Partner column. Select only applicable lines; ordinary lines stay blank. Use separate journals for different partners.</p>}
     <div className="grid-wrap"><AgGridReact<Line> ref={grid} theme={gridTheme} rowData={rows} columnDefs={cols}
       getRowId={p=>String(p.data.id)} defaultColDef={{editable,resizable:true,sortable:false}}
       rowHeight={38} headerHeight={42} singleClickEdit stopEditingWhenCellsLoseFocus onCellValueChanged={onCellValueChanged}/></div>
