@@ -6,7 +6,9 @@ the database after a run; restore again. No remote connection is permitted.
 """
 import os
 import unittest
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
 
@@ -23,6 +25,7 @@ COUNTERPARTY='509024'
 class Phase5Rehearsal(unittest.TestCase):
     def test_workflow_and_rollback(self):
         import psycopg
+        from psycopg import sql
         from psycopg.conninfo import conninfo_to_dict
         from psycopg.types.json import Jsonb
 
@@ -36,15 +39,35 @@ class Phase5Rehearsal(unittest.TestCase):
             self.assertEqual(owner.execute('SELECT inet_server_addr(),current_database(),current_user').fetchone(),
                              (None,'oneledger_phase5','postgres'))
             self.assertIsNone(owner.execute("SELECT to_regnamespace('oneledger_draft_private')").fetchone()[0])
-            legacy=owner.execute('SELECT record_id,to_jsonb(t) FROM public.transactions t ORDER BY record_id').fetchall()
-            legacy_batches=owner.execute('SELECT to_jsonb(b) FROM public.journal_batches b ORDER BY batch_id').fetchall()
+            tables = owner.execute("""SELECT schemaname, tablename FROM pg_tables
+                WHERE schemaname IN ('public', 'oneledger_mapping_private') ORDER BY 1, 2""").fetchall()
+            added_columns = {
+                ('public', 'transactions'): [
+                    'phase5_mapping_revision', 'phase5_counterparty', 'phase5_reverses_record_id',
+                ],
+                ('public', 'corporate_accounts'): ['phase5_intercompany', 'phase5_revision'],
+            }
+
+            def accounting_rows():
+                return {
+                    table: Counter(row for (row,) in owner.execute(
+                        sql.SQL('SELECT (to_jsonb(t) - %s::text[])::text FROM {} AS t').format(
+                            sql.Identifier(*table)
+                        ),
+                        (added_columns.get(table, []),),
+                    ))
+                    for table in tables
+                }
+
+            baseline = accounting_rows()
             for name in ('PHASE5_DRAFT_STORAGE_PROPOSED.sql','PHASE5_WORKFLOW_PROPOSED.sql','PHASE5_COA_PROPOSED.sql'):
-                owner.execute((ROOT/name).read_text(),prepare=False)
-            self.assertEqual(owner.execute('SELECT to_jsonb(b) FROM public.journal_batches b ORDER BY batch_id').fetchall(),legacy_batches)
-            for record,old in legacy:
-                new=owner.execute("""SELECT to_jsonb(t)-'phase5_mapping_revision'-'phase5_counterparty'-'phase5_reverses_record_id'
-                  FROM public.transactions t WHERE record_id=%s""",(record,)).fetchone()[0]
-                self.assertEqual(new,old)
+                try:
+                    owner.execute((ROOT/name).read_text(),prepare=False)
+                except psycopg.Error as exc:
+                    raise AssertionError(f'{name} failed: {exc}') from exc
+            migrated_rows = accounting_rows()
+            for table, original in baseline.items():
+                self.assertTrue(migrated_rows[table] == original, f'Migration changed rows in {table}')
 
             for actor,role in [('p5maker','accountant'),('p5reviewer','accountant'),('p5admin','admin'),('p5viewer','viewer'),('p5outsider','accountant')]:
                 owner.execute("""INSERT INTO public.users(username,salt,password_hash,role,status)
@@ -96,6 +119,28 @@ class Phase5Rehearsal(unittest.TestCase):
                 return owner.execute("""SELECT count(*),coalesce(sum(debit_amount),0),coalesce(sum(credit_amount),0)
                     FROM public.transactions WHERE batch_origin='journal' AND batch_number=%s""",(batch,)).fetchone()
 
+            incomplete = uuid4()
+            saved = save('p5maker', incomplete, 0, Jsonb([
+                dict(account='', debit='', credit='', notes='Incomplete fixture', date=DATE),
+            ]))
+            reopened = invoke('read_drafts', 'p5maker', ENTITY, incomplete)[0]
+            self.assertEqual(reopened['lines'][0]['account'], '')
+            self.assertEqual(reopened['revision'], 1)
+            error('22023', act, 'p5maker', incomplete, 1, 'post')
+            error('22023', save, 'p5maker', incomplete, 1, lines(amount='10.001'))
+            unbalanced = lines().obj
+            unbalanced[1]['credit'] = '10.00'
+            self.assertEqual(save('p5maker', incomplete, 1, Jsonb(unbalanced))['revision'], 2)
+            error('OL409', save, 'p5maker', incomplete, 1, lines())
+            error('22023', act, 'p5maker', incomplete, 2, 'post')
+            error('42501', invoke, 'discard_draft', 'p5viewer', ENTITY, incomplete, 2)
+            self.assertEqual(invoke('discard_draft', 'p5maker', ENTITY, incomplete, 2)['revision'], 3)
+            self.assertEqual(invoke('read_drafts', 'p5maker', ENTITY, incomplete), [])
+            self.assertEqual(owner.execute(
+                'SELECT action FROM public.journal_audit WHERE batch_id=%s ORDER BY event_id',
+                (saved['batch_id'],),
+            ).fetchall(), [('draft_created',), ('draft_saved',), ('draft_discarded',)])
+
             key=uuid4()
             ordinary=save('p5maker',key,0,lines())
             batch=ordinary['batch_id']
@@ -104,6 +149,15 @@ class Phase5Rehearsal(unittest.TestCase):
             error('OL409',save,'p5maker',key,0,lines())
             self.assertEqual(invoke('read_drafts','p5maker',ENTITY,key)[0]['lines'][0]['account'],'P50001')
             self.assertEqual(invoke('read_drafts','p5viewer',ENTITY,key),[])
+            error('42501', invoke, 'review_queue', 'p5outsider', ENTITY)
+            self.assertEqual(coa('p5admin', 'P5CASH', 1, 'Renamed cash', 'Assets', 'Debit', False, False)['revision'], 2)
+            error('OL409', act, 'p5maker', key, 1, 'post')
+            self.assertEqual(ledger(batch), (0, 0, 0))
+            self.assertEqual(coa('p5admin', 'P5CASH', 2, 'Renamed cash', 'Assets', 'Debit', True, False)['revision'], 3)
+            self.assertEqual(owner.execute("""SELECT before_state->>'account_name', after_state->>'account_name',
+                (after_state->>'active')::integer FROM oneledger_draft_private.coa_events
+                WHERE account_code='P5CASH' ORDER BY revision""").fetchall(),
+                [(None, 'Fixture cash', 1), ('Fixture cash', 'Renamed cash', 0), ('Renamed cash', 'Renamed cash', 1)])
             owner.execute("""ALTER TABLE oneledger_draft_private.workflow_events ADD CONSTRAINT p5_forced_failure
                 CHECK(action<>'post') NOT VALID""")
             error('23514',act,'p5maker',key,1,'post')
@@ -122,12 +176,28 @@ class Phase5Rehearsal(unittest.TestCase):
                 results=list(executor.map(concurrent_post,range(2)))
             self.assertEqual([r['status'] for r in results],['posted','posted'])
             self.assertEqual(sorted(r['replayed'] for r in results),[False,True])
-            from decimal import Decimal
             self.assertEqual(ledger(batch),(2,Decimal('10.01'),Decimal('10.01')))
             self.assertEqual(owner.execute('SELECT count(*) FROM public.ledger_links WHERE source_type=%s AND source_batch_id=%s',('journal',batch)).fetchone()[0],2)
-            self.assertEqual(owner.execute("""SELECT source_account_code,phase5_mapping_revision FROM public.transactions
-                WHERE batch_origin='journal' AND batch_number=%s ORDER BY record_id""",(batch,)).fetchall(),
-                [('P50001',1),('P50002',1)])
+            self.assertEqual(owner.execute("""SELECT t.source_account_code, t.phase5_mapping_revision,
+                t.account_code, t.debit_amount, t.credit_amount, l.source_account_code
+                FROM public.ledger_links k JOIN public.transactions t ON t.record_id=k.transaction_record_id
+                JOIN public.journal_lines l ON l.line_id=k.line_id AND l.batch_id=k.source_batch_id
+                WHERE k.source_type='journal' AND k.source_batch_id=%s AND t.batch_origin='journal'
+                AND t.batch_number=k.source_batch_id ORDER BY t.record_id""", (batch,)).fetchall(), [
+                ('P50001', 1, 'P5CASH', Decimal('10.01'), Decimal('0'), 'P50001'),
+                ('P50002', 1, 'P5REV', Decimal('0'), Decimal('10.01'), 'P50002'),
+            ])
+            self.assertEqual(owner.execute(
+                'SELECT status, posted_by FROM public.journal_batches WHERE batch_id=%s', (batch,),
+            ).fetchone(), ('posted', 'p5maker'))
+            self.assertEqual(owner.execute(
+                """SELECT actor FROM public.journal_audit WHERE batch_id=%s AND action='workflow_post'""",
+                (batch,),
+            ).fetchall(), [('p5maker',)])
+            self.assertEqual(owner.execute(
+                """SELECT actor, revision FROM oneledger_draft_private.workflow_events
+                WHERE draft_key=%s AND action='post'""", (key,),
+            ).fetchall(), [('p5maker', 2)])
             error('42501',save,'p5maker',key,2,lines())
 
             ic=uuid4()
@@ -135,6 +205,14 @@ class Phase5Rehearsal(unittest.TestCase):
             error('OL422',act,'p5maker',ic,1,'post')
             self.assertEqual(act('p5maker',ic,1,'submit',COUNTERPARTY)['status'],'pending_review')
             error('42501',act,'p5maker',ic,2,'approve')
+            error('42501',act,'p5outsider',ic,2,'approve')
+            error('42501',act,'p5viewer',ic,2,'approve')
+            key_text = str(ic)
+            maker_row = next(row for row in invoke('review_queue', 'p5maker', ENTITY) if row['draft_key'] == key_text)
+            reviewer_row = next(row for row in invoke('review_queue', 'p5reviewer', ENTITY) if row['draft_key'] == key_text)
+            self.assertEqual(maker_row['lines'][0]['account'], 'P50003')
+            self.assertEqual(reviewer_row['lines'][0]['account'], 'P5IC')
+            self.assertTrue(reviewer_row['can_review'])
             error('42501',save,'p5maker',ic,2,lines())
             self.assertEqual(act('p5reviewer',ic,2,'reject')['status'],'rejected')
             self.assertEqual(act('p5maker',ic,3,'reopen')['status'],'draft')
@@ -162,6 +240,23 @@ class Phase5Rehearsal(unittest.TestCase):
                  (rev['batch_id'],)).fetchone()[0],2)
             self.assertEqual(ledger(batch),(2,Decimal('10.01'),Decimal('10.01')))
 
+            ic_reversal = uuid4()
+            ic_rev = invoke('create_reversal', 'p5reviewer', ENTITY, ic, ic_reversal, DATE)
+            error('22023', act, 'p5reviewer', ic_reversal, 1, 'post')
+            error('22023', act, 'p5reviewer', ic_reversal, 1, 'submit', '992580')
+            self.assertEqual(act('p5reviewer', ic_reversal, 1, 'submit', COUNTERPARTY)['status'], 'pending_review')
+            error('42501', act, 'p5reviewer', ic_reversal, 2, 'approve')
+            self.assertEqual(act('p5admin', ic_reversal, 2, 'approve')['status'], 'approved')
+            self.assertEqual(act('p5reviewer', ic_reversal, 3, 'post')['status'], 'posted')
+            self.assertEqual(ledger(ic_rev['batch_id']), (2, Decimal('10.01'), Decimal('10.01')))
+            self.assertEqual(owner.execute("""SELECT count(*) FROM public.transactions r
+                JOIN public.transactions o ON o.record_id=r.phase5_reverses_record_id
+                WHERE r.batch_origin='journal' AND r.batch_number=%s AND o.batch_number=%s
+                AND r.phase5_counterparty=o.phase5_counterparty AND r.intercompany_flag=1
+                AND r.account_code=o.account_code
+                AND r.debit_amount=o.credit_amount AND r.credit_amount=o.debit_amount""",
+                (ic_rev['batch_id'], ic_batch)).fetchone()[0], 2)
+
             for role in ('anon','authenticated','service_role','oneledger_fastapi'):
                 for tbl in ('public.transactions','public.journal_batches','public.journal_lines','oneledger_draft_private.workflow_events'):
                     self.assertFalse(owner.execute("SELECT has_table_privilege(%s,%s,'INSERT,UPDATE,DELETE')",(role,tbl)).fetchone()[0])
@@ -171,3 +266,6 @@ class Phase5Rehearsal(unittest.TestCase):
                 owner.execute((ROOT/name).read_text(),prepare=False)
             self.assertFalse(owner.execute("SELECT has_schema_privilege('oneledger_fastapi',%s,'USAGE')",(SCHEMA,)).fetchone()[0])
             self.assertEqual(ledger(batch),(2,Decimal('10.01'),Decimal('10.01')))
+            final_rows = accounting_rows()
+            for table, original in baseline.items():
+                self.assertFalse(original - final_rows[table], f'Pre-existing rows changed in {table}')
