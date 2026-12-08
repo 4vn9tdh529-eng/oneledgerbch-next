@@ -40,7 +40,15 @@ export type MappingHistoryEvent = {
   after_state: { corporate_code: string };
 };
 
-type AccountingPath = '/api/v1/accounting/subsidiaries'
+export type JournalCatalog = {
+  mode: 'local' | 'corporate';
+  can_edit: boolean;
+  entities: {entity_id: string; name: string; catalog_key: string | null}[];
+  catalogs: Record<string, {code: string; name: string}[]>;
+};
+
+type AccountingPath = '/api/v1/accounting/journal-catalog'
+  | '/api/v1/accounting/subsidiaries'
   | '/api/v1/accounting/corporate-accounts'
   | `/api/v1/admin/erp-mappings/${number}`;
 

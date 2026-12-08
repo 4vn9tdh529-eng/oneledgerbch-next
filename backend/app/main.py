@@ -272,3 +272,11 @@ def mapping_history(tier: Annotated[int, Path(ge=1, le=4)],
     admin_only(identity)
     response.headers['Cache-Control'] = 'no-store'
     return accounting_read(mappings.history, tier, source_code)
+
+
+@app.get('/api/v1/accounting/journal-catalog')
+def journal_account_catalog(response: Response, identity=Depends(current_identity)):
+    if identity.get('role') not in ('admin', 'accountant', 'viewer'):
+        raise HTTPException(status_code=403, detail='Journal access required')
+    response.headers['Cache-Control'] = 'no-store'
+    return accounting_read(accounting.journal_catalog, identity)

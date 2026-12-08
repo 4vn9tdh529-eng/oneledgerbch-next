@@ -53,3 +53,11 @@ def list_corporate_accounts():
             SELECT account_code, account_name, category, active, normal_balance
             FROM public.corporate_accounts ORDER BY account_code
         ''').fetchall()
+
+
+def journal_catalog(identity):
+    from .journal_catalog import build_catalog
+    from .security import access_for_identity
+    with db() as connection:
+        connection.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
+        return build_catalog(connection, identity, access_for_identity)

@@ -1,7 +1,11 @@
 import JournalClient from './journal-client';
 import { workspaceUser } from '../../../lib/permissions';
+import { readAccounting, type JournalCatalog } from '../../../lib/accounting';
 
 export default async function Journals(){
-  const user=await workspaceUser();
-  return <JournalClient username={user?.username??'demo'} role={user?.role??'accountant'} />;
+  const user = await workspaceUser();
+  if (!user) return <><h1>Journal Entries</h1><p className="warning">Sign in to use the entity-specific journal catalog.</p></>;
+  const catalog = await readAccounting<JournalCatalog>('/api/v1/accounting/journal-catalog');
+  if (!catalog) return <><h1>Journal Entries</h1><p className="warning" role="alert">The journal account catalog is unavailable. Refresh when the accounting service is available.</p></>;
+  return <JournalClient username={user.username} catalog={catalog} />;
 }
