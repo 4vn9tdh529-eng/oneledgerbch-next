@@ -44,7 +44,7 @@ BEGIN
  -- Prevent a concurrent lock insert even when this period has no lock row.
  LOCK TABLE public.period_locks IN SHARE MODE;
  IF EXISTS(SELECT 1 FROM public.period_locks WHERE posting_month=b.posting_month) THEN
-  RAISE EXCEPTION 'Posting period locked' USING ERRCODE='22023';
+  RAISE EXCEPTION 'Posting period locked' USING ERRCODE='OL423';
  END IF;
  IF d.reverses_batch_id IS NOT NULL THEN
   SELECT original.counterparty INTO required_cp FROM oneledger_draft_private.drafts original
@@ -127,7 +127,7 @@ BEGIN
   RAISE EXCEPTION 'Reversal must cover all original lines' USING ERRCODE='22023';
  END IF;
  IF requires_ic AND p_counterparty IS NULL THEN
-  RAISE EXCEPTION 'Intercompany counterparty required' USING ERRCODE='22023';
+  RAISE EXCEPTION 'Intercompany counterparty required' USING ERRCODE='OL422';
  END IF;
  RETURN jsonb_build_object('entity',d.entity_id,'period',b.posting_month,'description',b.description,
   'counterparty',p_counterparty,'reverses_batch_id',d.reverses_batch_id,'total',dr,'lines',result);

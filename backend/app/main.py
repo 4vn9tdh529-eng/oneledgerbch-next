@@ -299,8 +299,12 @@ def draft_operation(fn, *args):
     try:
         return fn(*args)
     except psycopg.Error as exc:
+        if exc.sqlstate == 'OL422':
+            raise HTTPException(status_code=422, detail='Intercompany journal: enter a counterparty and submit for independent approval.')
+        if exc.sqlstate == 'OL423':
+            raise HTTPException(status_code=422, detail='The accounting period is locked.')
         if exc.sqlstate == 'OL409':
-            raise HTTPException(status_code=409, detail='Draft changed. Reload the saved version before editing.')
+            raise HTTPException(status_code=409, detail='Record or account mapping changed. Refresh before retrying.')
         if exc.sqlstate == '42501':
             raise HTTPException(status_code=403, detail='Draft not accessible')
         if exc.sqlstate in ('22023','22007','22008','22021','22P02'):

@@ -58,3 +58,6 @@ See PHASE5_DRAFT_STORAGE.md, PHASE5_DRAFT_STORAGE_PROPOSED.sql and PHASE5_DRAFT_
 
 ## Increment 3 frontend integration
 Saved-draft list, posting month, description, open/new/save/discard, revision conflicts, and explicit local-copy fallback are implemented in development source. No persistent data saved yet because the migration and capability flag remain unapproved. Compile and browser testing outstanding.
+
+## Increment 4 — Phase 5 source candidate
+Review and posting, linked reversals and COA controls added. See PHASE5_CANDIDATE.md for constraints and release gates. Implementation is a source candidate, not a verified release; SQL migration and integration tests must pass on isolated restore before live rollout. Phase 6+ review expansion unchanged.

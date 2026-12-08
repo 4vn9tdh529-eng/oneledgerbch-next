@@ -2,6 +2,7 @@
 -- Review against full owner schema and rehearse on disposable PostgreSQL 17 first.
 -- No journal posting, review approval, period mutation, or transaction writes in this increment.
 BEGIN;
+DO $$ BEGIN IF current_user <> 'postgres' THEN RAISE EXCEPTION 'Run as reviewed postgres owner only'; END IF; END $$;
 CREATE SCHEMA oneledger_draft_private AUTHORIZATION postgres;
 REVOKE ALL ON SCHEMA oneledger_draft_private FROM PUBLIC, anon, authenticated, service_role;
 CREATE TABLE oneledger_draft_private.drafts (

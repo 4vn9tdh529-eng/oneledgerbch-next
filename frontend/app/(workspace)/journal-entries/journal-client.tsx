@@ -54,8 +54,8 @@ export default function JournalClient({username,catalog}:{username:string;catalo
   return <>
     <div className="heading-line"><div><div className="eyebrow">ACCOUNTING / GENERAL JOURNAL</div><h1>Journal Entries</h1>
       <p className="muted">Authorized entity accounts · {catalog.mode==='corporate'?'Corporate chart':'Local ERP chart'}</p></div>
-      <span className="pill">DRAFT WORKSPACE · POSTING DISABLED</span></div>
-    <div className="warning"><strong>Safe migration mode.</strong> Account selection uses approved reference data. Persistent drafts require the separately approved database migration. Posting and review are not enabled.</div>
+      <span className="pill">DRAFT WORKSPACE</span></div>
+    <div className="warning"><strong>Draft workflow.</strong> Account selection uses approved reference data. Saving a draft never posts it. Use the Review Center to submit or post a saved journal when the workflow is enabled.</div>
     <div className="panel"><label htmlFor="journal-entity"><strong>Posting entity</strong></label>{' '}
       <select id="journal-entity" value={selected?.entity_id ?? ''} disabled={catalog.entities.length<=1}
         onChange={e=>{if(!catalog.can_edit || !selected || window.confirm('Switch entity? Unsaved worksheet changes will be discarded. Saved drafts and local copies are retained.'))setEntity(e.target.value);}}>

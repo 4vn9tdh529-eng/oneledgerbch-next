@@ -10,3 +10,6 @@ Nine Pydantic contract tests passed locally under Pydantic 2.13.5; source hashes
 
 ## Frontend integration
 The worksheet has an entity-scoped saved-draft list, explicit open/new/discard controls, posting month and description, and revision-aware Save Draft. The proxy only forwards fixed draft paths, derives bearer auth from the existing server-only cookie, rejects cross-origin mutations, bounds request bodies, and sends no-store responses. Existing local draft copies remain separate; no automatic DB import. Database save permits incomplete/unbalanced drafts. Service unavailable or stale revision errors are explicit. The UI and pinned dependencies have not been built/tested here. Full PostgreSQL rehearsal and UI/API acceptance remain blockers.
+
+
+Follow-up: Review Center, posting, reversal and COA candidate are documented in PHASE5_CANDIDATE.md. Draft access remains gated and the migration has not been applied.
