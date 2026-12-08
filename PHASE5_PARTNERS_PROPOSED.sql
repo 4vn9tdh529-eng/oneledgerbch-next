@@ -19,17 +19,17 @@ ALTER TABLE oneledger_draft_private.partner_aliases ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE oneledger_draft_private.partner_aliases FROM PUBLIC,anon,authenticated,service_role,oneledger_api,oneledger_fastapi;
 CREATE FUNCTION oneledger_draft_private.partner_catalog(p_actor text,p_entity text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE mode text; tier integer; result jsonb;
+DECLARE v_mode text; v_tier integer; result jsonb;
 BEGIN
- SELECT s.account_mode,s.erp_tier INTO mode,tier FROM oneledger_draft_private.scope(p_actor,p_entity,false) s;
+ SELECT s.account_mode,s.erp_tier INTO v_mode,v_tier FROM oneledger_draft_private.scope(p_actor,p_entity,false) s;
  SELECT jsonb_build_object(
   'partners',COALESCE((SELECT jsonb_agg(jsonb_build_object('entity_id',s.subsidiary_id,'code',oneledger_draft_private.partner_code(s.subsidiary_id),'name',COALESCE(s.subsidiary_name,s.subsidiary_id),
    'aliases',COALESCE((SELECT jsonb_agg(a.alias_code ORDER BY a.alias_code) FROM oneledger_draft_private.partner_aliases a WHERE a.origin_entity=p_entity AND a.partner_entity=s.subsidiary_id),'[]'::jsonb)) ORDER BY s.subsidiary_id)
    FROM public.subsidiaries s WHERE s.subsidiary_id<>p_entity AND s.subsidiary_id ~ '^(992580|5090(0[1-9]|[1-4][0-9]|50))$'),'[]'::jsonb),
   'intercompany_accounts',COALESCE((SELECT jsonb_agg(q.code ORDER BY q.code) FROM (
-    SELECT a.account_code AS code FROM public.corporate_accounts a WHERE mode='corporate' AND a.active=1 AND a.phase5_intercompany
+    SELECT a.account_code AS code FROM public.corporate_accounts a WHERE v_mode='corporate' AND a.active=1 AND a.phase5_intercompany
     UNION ALL SELECT m.source_code FROM public.tier_account_mappings m JOIN public.corporate_accounts a ON a.account_code=m.corporate_code
-      WHERE mode='local' AND m.tier=tier AND m.revision>0 AND m.approved_by IS NOT NULL AND m.approved_at IS NOT NULL AND a.active=1 AND a.phase5_intercompany
+      WHERE v_mode='local' AND m.tier=v_tier AND m.revision>0 AND m.approved_by IS NOT NULL AND m.approved_at IS NOT NULL AND a.active=1 AND a.phase5_intercompany
   ) q),'[]'::jsonb)) INTO result;
  RETURN result;
 END $$;
@@ -85,7 +85,11 @@ BEGIN
       'status',b.status,'returned',d.returned_revision IS NOT NULL,
       'needs_correction_save',d.returned_revision IS NOT NULL AND NOT EXISTS(SELECT 1 FROM oneledger_draft_private.events se WHERE se.draft_key=d.draft_key AND se.action='saved' AND se.revision>d.returned_revision),
       'return_details',(SELECT jsonb_build_object('actor',we.actor,'comment',we.comment,'at',we.occurred_at) FROM oneledger_draft_private.workflow_events we WHERE we.draft_key=d.draft_key AND we.action='reject' ORDER BY we.revision DESC LIMIT 1),
-      'counterparty',CASE WHEN d.saved_intercompany IS NOT NULL THEN d.saved_partner WHEN d.returned_revision IS NOT NULL THEN d.counterparty ELSE NULL END,
+      'counterparty',CASE WHEN b.status='rejected' THEN COALESCE(d.counterparty,d.saved_partner)
+       WHEN d.saved_intercompany IS NOT NULL THEN d.saved_partner
+       WHEN d.returned_revision IS NOT NULL THEN d.counterparty
+       WHEN d.reverses_batch_id IS NOT NULL THEN (SELECT original.counterparty FROM oneledger_draft_private.drafts original WHERE original.batch_id=d.reverses_batch_id)
+       ELSE NULL END,
       'manual_intercompany',COALESCE(d.saved_intercompany,false)
     ) || CASE WHEN p_key IS NOT NULL THEN jsonb_build_object('lines',(
       SELECT COALESCE(jsonb_agg(jsonb_build_object(

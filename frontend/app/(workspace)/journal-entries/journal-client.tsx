@@ -113,7 +113,7 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
   const icAccounts=useMemo(()=>new Set(partnerCatalog?.intercompany_accounts??[]),[partnerCatalog]);
   const detected=rows.some(row=>icAccounts.has(row.account));
   const showPartner=manualIC||detected||!!counterparty;
-  const partnerOptions=useMemo(()=> (partnerCatalog?.partners??[]).map(p=>({code:p.entity_id,name:[p.code,p.name,...p.aliases].join(' · ')})),[partnerCatalog]);
+  const partnerOptions=useMemo(()=> (partnerCatalog?.partners??[]).map(p=>({code:p.entity_id,name:[p.code,p.name].join(' · '),searchTerms:[p.code,p.name,...p.aliases]})),[partnerCatalog]);
   const partnerNames=useMemo(()=>new Map((partnerCatalog?.partners??[]).map(p=>[p.entity_id,p.code+' — '+p.entity_id])),[partnerCatalog]);
   const grid = useRef<AgGridReact<Line>>(null);
   const names = useMemo(()=>new Map(accounts.map(a=>[a.code,a.name])),[accounts]);
@@ -174,9 +174,9 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
       const restored:Line[]=item.lines.map((line,i)=>({...line,id:i+1,subsidiary:entity}));
       const padded=[...restored,...Array.from({length:Math.max(0,25-restored.length)},(_,i)=>({...blank(restored.length+i+1,entity),date:item.posting_month+'-01'}))];
       if(!validDraft(padded,entity))throw new Error('Saved draft has an unsupported worksheet format.');
-      setMonth(item.posting_month);setDescription(item.description);setCounterparty(item.counterparty??'');setManualIC(!!item.manual_intercompany||!!item.counterparty);setRows(padded);
+      setMonth(item.posting_month);setDescription(item.description);setCounterparty(item.counterparty??'');setManualIC(!!item.manual_intercompany);setRows(padded);
       setReturnDetails(item.returned?item.return_details??null:null);setReturnedUnsaved(!!item.needs_correction_save);
-      setCurrent({draft_key:item.draft_key,batch_id:item.batch_id,revision:item.revision});setSavedFingerprint(item.needs_correction_save?null:fingerprint(item.posting_month,item.description,padded,!!item.manual_intercompany||!!item.counterparty,item.counterparty??''));pendingKey.current=item.draft_key;
+      setCurrent({draft_key:item.draft_key,batch_id:item.batch_id,revision:item.revision});setSavedFingerprint(item.needs_correction_save?null:fingerprint(item.posting_month,item.description,padded,!!item.manual_intercompany,item.counterparty??''));pendingKey.current=item.draft_key;
       setMessage(item.needs_correction_save?'Returned for correction. Review the explanation, correct and save the draft before resubmitting.':'Saved draft opened. Save any changes before posting.');
     }catch(error){setMessage(error instanceof Error?error.message:'Unable to load draft.');}
     finally{finishBusy();}

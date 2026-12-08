@@ -2,10 +2,11 @@
 import {useEffect,useId,useMemo,useRef,useState} from 'react';
 import type {CustomCellEditorProps} from 'ag-grid-react';
 
-type Account={code:string;name:string};
+type Account={code:string;name:string;searchTerms?:string[]};
 type Props=CustomCellEditorProps & {accounts:Account[]};
 const label=(a:Account)=>a.code+' - '+a.name;
 const norm=(s:string)=>s.trim().toLocaleLowerCase();
+const terms=(a:Account)=>[a.code,a.name,label(a),...(a.searchTerms??[])];
 
 /** The editor emits only exact authorized codes, never the displayed label. */
 export default function AccountEditor({value,accounts,onValueChange,stopEditing,api,eventKey}:Props){
@@ -18,8 +19,8 @@ export default function AccountEditor({value,accounts,onValueChange,stopEditing,
  const listId=useId();
  const matches=useMemo(()=>{
   const q=norm(query);
-  return accounts.filter(a=>!q||norm(a.code).includes(q)||norm(a.name).includes(q)||norm(label(a)).includes(q))
-   .sort((a,b)=>Number([b.code,b.name,label(b)].some(v=>norm(v)===q))-Number([a.code,a.name,label(a)].some(v=>norm(v)===q))||a.code.localeCompare(b.code)).slice(0,100);
+  return accounts.filter(a=>!q||terms(a).some(v=>norm(v).includes(q)))
+   .sort((a,b)=>Number(terms(b).some(v=>norm(v)===q))-Number(terms(a).some(v=>norm(v)===q))||a.code.localeCompare(b.code)).slice(0,100);
  },[accounts,query]);
  const active=Math.min(index,Math.max(0,matches.length-1));
  const exact=(q:string)=>{
@@ -27,7 +28,7 @@ export default function AccountEditor({value,accounts,onValueChange,stopEditing,
   if(!normalized)return '';
   const code=accounts.find(a=>norm(a.code)===normalized);
   if(code)return code.code;
-  const names=accounts.filter(a=>norm(a.name)===normalized||norm(label(a))===normalized);
+  const names=accounts.filter(a=>terms(a).some(v=>norm(v)===normalized));
   return names.length===1?names[0].code:'';
  };
  useEffect(()=>{
