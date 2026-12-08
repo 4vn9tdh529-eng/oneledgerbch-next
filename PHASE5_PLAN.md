@@ -1,6 +1,6 @@
 # Alpha 2 — Phase 5 design and acceptance plan
 
-Status: proposal; implementation, remote branch publication, database writes/migrations and deployment are not authorized by this document. Base: Alpha 1 commit 8d43a2032f19246c2312c81813cc69ab76b10a6e. Preserve Alpha 1 production and all existing security controls. Develop against an isolated PostgreSQL rehearsal database and synthetic users. Do not use production as a test fixture.
+Status: user authorized publishing alpha-2 and beginning implementation on 2026-12-07. No Alpha 2 deployment or live database migration is authorized. The single-entity batch model, amount bound and reviewer policy remain proposed pending compatibility and acceptance. Base: Alpha 1 commit 8d43a2032f19246c2312c81813cc69ab76b10a6e. Preserve Alpha 1 production and all existing security controls. Develop against an isolated PostgreSQL rehearsal database and synthetic users. Do not use production as a test fixture.
 
 ## Current source inspection
 - Journal worksheet uses AG Grid, 25 initial rows, hard-coded demo accounts/entity 509004, per-user browser localStorage; no journal API or DB-backed posting.
@@ -41,3 +41,8 @@ Admin-only create, edit description/category/normal balance (subject to rules fo
 ## Acceptance and release gates
 Unit tests: amount parsing/precision, line rules, mapping and entity scope, transition rules, actor separation. API tests: anonymous/invalid session, viewer, wrong entity, HQ role, tampered IDs, same-origin, no-store, admin-only COA/mapping. Isolated PostgreSQL tests: concurrency, duplicate retry, stale revision, unauthorized grants, locked period, remap/inactive account after approval, audit failure rollback, reversal, legacy record stability, migration rehearsal and rollback. Frontend: npm ci, TypeScript, clean next build; browser smoke tests with isolated roles, 25 rows, draft reload, approval/rejection and posting, no leaking scope. Keep demo pages labeled until their phases are implemented. Record actual test counts, failures and skipped tests, not assumed passes.
 Before any real rollout, obtain explicit approval for schema and deploy, verified backup/restore, narrow capability checks and rollback; deploy in sequence, verify hosted flow read-only first. Keep alpha-1 stable until Alpha 2 acceptance.
+
+## Implementation increment 1 — pure accounting and review rules
+- backend/app/journal_rules.py implements exact minor-unit parsing, balanced resolved-line checks, intercompany classification/counterparty validation, content fingerprints, independent review decisions and stale-approval rejection. These functions are not endpoints or an authorization boundary; they consume trusted server-resolved inputs and must be integrated with transactional database checks before use.
+- backend/tests/test_journal_rules.py contains 10 isolated tests, executed successfully in a clean temporary Python environment without production credentials. No existing integration tests or database migration tests were run for this increment.
+- Both Vercel project-root configurations disable automatic Git deployments of alpha-2 and alpha-2-* branches. No Vercel project settings changed; no manual deployment authorized. Keep that guard until explicit rollout authorization.

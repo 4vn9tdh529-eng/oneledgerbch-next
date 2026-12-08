@@ -6,7 +6,7 @@
 - Prior Codex report confirmed live shared rate limiter after verified backup restore: eight admitted username attempts, 40 admitted IP attempts across processes; 25 backend tests passed; all 176 mappings and matching audits preserved. These are reported prior local/DB results, not newly executed hosted tests.
 - Current independent HTTP probes could not resolve/reach deployment hosts from available execution tools. Actual hosted sign-in, employee approval, role checks, cookie behavior, rate limit and 176 mapping/history checks remain pending. No credentials requested, no production writes made, no protection bypass created.
 - Local workspace not accessible to ChatGPT; prior notes indicate the app folder lacked Git metadata, so do not blindly run git pull there. Remote alpha-1 verified at 8d43a20. Preserve local uncommitted work if later synchronizing.
-- Phase 5 plan is in PHASE5_PLAN.md. Full schema absent from repository; PHASE5_SCHEMA_INVENTORY.sql is proposed read-only catalog inspection, not a migration. No live database access or schema changes performed. Plan prepared for review, no implementation/deployment of Alpha 2 yet.
+- Phase 5 plan is in PHASE5_PLAN.md. Full schema absent from repository; PHASE5_SCHEMA_INVENTORY.sql is proposed read-only catalog inspection, not a migration. No live database access or schema changes performed. Plan prepared; user subsequently authorized Alpha 2 branch publication and initial implementation, but not deployment or live migration.
 - Earlier readiness and deployment paragraphs below describe historical states and are superseded by this dated closeout.
 
 ## Current state
@@ -135,3 +135,7 @@ The normal local frontend uses port 3000. Use https://127.0.0.1:3443/login with 
 10. **Phase 10** — Corporate consolidation, intercompany matching, discrepancy review and elimination approvals
 11. **Phase 11** — Role-specific UI and performance improvements
 12. **Phase 12** — Final testing and deployment
+
+## Alpha 2 implementation increment 1
+
+User authorization: publish alpha-2 and begin Phase 5; keep Alpha 1 production unchanged. New pure rules and 10 passing isolated tests cover monetary precision, line balancing, source mapping revision validation, entity/date/period checks, explicit intercompany counterparties, independent review, and stale approval rejection. No API integration, database-backed drafts, transactional posting, UI changes or COA mutations yet. Schema compatibility and hosted Alpha 1 acceptance remain outstanding. No database writes or deployment requested. Vercel Git deployment guards are included in both app roots for alpha-2 and alpha-2-*.

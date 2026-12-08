@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": {
+    "deploymentEnabled": {
+      "alpha-2": false,
+      "alpha-2-*": false
+    }
+  }
+}
