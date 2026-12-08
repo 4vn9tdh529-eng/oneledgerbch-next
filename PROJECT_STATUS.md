@@ -151,3 +151,5 @@ Implemented an authenticated read-only journal catalog in FastAPI and entity-spe
 ## Alpha 2 — persistent draft backend proposal
 
 Implemented strict draft request models, feature-gated FastAPI read/save/discard routes, and proposed additive private draft metadata and audit migration using existing journal tables. Nine isolated input contract tests passed; ASGI and PostgreSQL integration tests are pending. No migration applied or deploy performed. Proposed policy: owner-only drafts within current entity scope, allow incomplete/unbalanced drafts, save exact decimal strings, optimistic revision, soft discard. Database capability is disabled by default. Frontend saved-draft integration and isolated migration rehearsal remain required.
+
+Draft UI and allowlisted same-origin server proxy added to Alpha 2 source. Database-backed save remains disabled until migration approval and capability configuration. Local-only fallback retained; no actual persisted draft verification or full frontend build performed.

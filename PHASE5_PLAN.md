@@ -55,3 +55,6 @@ Read-only GET /api/v1/accounting/journal-catalog uses the existing authenticated
 
 ## Implementation increment 3 — persistent draft backend
 See PHASE5_DRAFT_STORAGE.md, PHASE5_DRAFT_STORAGE_PROPOSED.sql and PHASE5_DRAFT_STORAGE_ROLLBACK.sql. Feature-gated FastAPI draft routes and strict request contracts added. Nine isolated model tests passed; SQL and API integration still unverified. No live database changes or deployment. UI and isolated rehearsal remain outstanding.
+
+## Increment 3 frontend integration
+Saved-draft list, posting month, description, open/new/save/discard, revision conflicts, and explicit local-copy fallback are implemented in development source. No persistent data saved yet because the migration and capability flag remain unapproved. Compile and browser testing outstanding.
