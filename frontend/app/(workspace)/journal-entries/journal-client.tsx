@@ -4,6 +4,7 @@ import { AgGridReact } from 'ag-grid-react';
 import { AllCommunityModule, ModuleRegistry, themeQuartz, type ColDef, type CellValueChangedEvent } from 'ag-grid-community';
 import { CirclePlus, Save, Trash2 } from 'lucide-react';
 import type { JournalCatalog } from '../../../lib/accounting';
+import AccountEditor from './account-editor';
 
 ModuleRegistry.registerModules([AllCommunityModule]);
 const gridTheme = themeQuartz.withParams({accentColor:'#315779',backgroundColor:'#ffffff',headerBackgroundColor:'#f1f5f9',foregroundColor:'#223147',fontSize:13,spacing:7,rowBorder:true});
@@ -87,7 +88,6 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
   const [description,setDescription] = useState('');
   const grid = useRef<AgGridReact<Line>>(null);
   const names = useMemo(()=>new Map(accounts.map(a=>[a.code,a.name])),[accounts]);
-  const codes = useMemo(()=>['',...accounts.map(a=>a.code)],[accounts]);
   const editable = !readOnly && hydrated && !busy;
   useEffect(()=>{
     if (readOnly) {setRows(initial(entity));setHydrated(true);return;}
@@ -198,8 +198,10 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
   };
   const cols = useMemo<ColDef<Line>[]>(()=>[
     {field:'subsidiary',headerName:'Subsidiary ID',minWidth:135,width:155,editable:false},
-    {field:'account',headerName:'Account',minWidth:140,width:160,cellDataType:false,cellEditor:'agSelectCellEditor',
-      cellEditorParams:{values:codes}, tooltipValueGetter:p=>names.get(String(p.value??''))??'Choose an approved account code'},
+    {field:'account',headerName:'Account',minWidth:240,width:270,cellDataType:false,cellEditor:AccountEditor,
+      cellEditorPopup:true,cellEditorPopupPosition:'under',cellEditorParams:{accounts},
+      valueFormatter:p=>p.value ? (names.has(String(p.value))?String(p.value)+' - '+names.get(String(p.value)):String(p.value)+' - Account unavailable'):'',
+      tooltipValueGetter:p=>names.get(String(p.value??''))??'Search by account code or description'},
     {headerName:'Description',minWidth:245,flex:2,editable:false,cellClass:'readonly-cell',
       valueGetter:p=>p.data?.account ? names.get(p.data.account)??'Account unavailable' : ''},
     {field:'debit',headerName:'Debit',minWidth:125,width:145,type:'numericColumn',cellDataType:false,
@@ -208,7 +210,7 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
       valueParser:p=>String(p.newValue??'')},
     {field:'notes',headerName:'Notes',minWidth:195,flex:2,cellDataType:false},
     {field:'date',headerName:'Date',minWidth:125,width:145,cellDataType:false},
-  ],[codes,names]);
+  ],[accounts,names]);
   const totals=useMemo(()=>{
     let debit=0,credit=0,valid=true;
     for(const row of rows){
@@ -264,7 +266,7 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
     </table></div>}
     </div>
     <div className="panel journal"><div className="table-header"><div><strong>{current?'Draft #'+current.batch_id+' · revision '+current.revision:'New journal worksheet'} — {entity}</strong>
-    <p>{readOnly?'Read-only worksheet or no active accounts.':'Choose an account code from the dropdown. Add rows as needed.'}</p></div>
+    <p>{readOnly?'Read-only worksheet or no active accounts.':'Search accounts by code or description. Use arrow keys, Enter or Tab to select. Add rows as needed.'}</p></div>
     <span className="environment">{!hydrated?'LOADING':current?'SAVED DRAFT':'UNSAVED DRAFT'}</span></div>
     <div className="journal-actions"><label>Posting month <input type="month" value={month} disabled={!editable} onChange={e=>setMonth(e.target.value)}/></label>
       <label>Description <input value={description} maxLength={500} disabled={!editable} onChange={e=>setDescription(e.target.value)}/></label></div>

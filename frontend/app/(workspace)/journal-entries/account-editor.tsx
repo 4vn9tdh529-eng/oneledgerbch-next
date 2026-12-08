@@ -1,0 +1,71 @@
+'use client';
+import {useEffect,useId,useMemo,useRef,useState} from 'react';
+import type {CustomCellEditorProps} from 'ag-grid-react';
+
+type Account={code:string;name:string};
+type Props=CustomCellEditorProps & {accounts:Account[]};
+const label=(a:Account)=>a.code+' - '+a.name;
+const norm=(s:string)=>s.trim().toLocaleLowerCase();
+
+/** The editor emits only exact authorized codes, never the displayed label. */
+export default function AccountEditor({value,accounts,onValueChange,stopEditing,onKeyDown,eventKey}:Props){
+ const typed=eventKey?.length===1?eventKey:null;
+ const original=accounts.find(a=>a.code===value);
+ const [query,setQuery]=useState(typed??(original?label(original):''));
+ const [index,setIndex]=useState(0);
+ const input=useRef<HTMLInputElement>(null);
+ const list=useRef<HTMLDivElement>(null);
+ const listId=useId();
+ const matches=useMemo(()=>{
+  const q=norm(query);
+  return accounts.filter(a=>!q||norm(a.code).includes(q)||norm(a.name).includes(q)||norm(label(a)).includes(q))
+   .sort((a,b)=>Number(norm(b.code)===q)-Number(norm(a.code)===q)||a.code.localeCompare(b.code)).slice(0,100);
+ },[accounts,query]);
+ const active=Math.min(index,Math.max(0,matches.length-1));
+ const exact=(q:string)=>{
+  const normalized=norm(q);
+  if(!normalized)return '';
+  const code=accounts.find(a=>norm(a.code)===normalized);
+  if(code)return code.code;
+  const names=accounts.filter(a=>norm(a.name)===normalized||norm(label(a))===normalized);
+  return names.length===1?names[0].code:'';
+ };
+ useEffect(()=>{
+  input.current?.focus();
+  if(typed===null)input.current?.select();
+  else onValueChange(exact(typed));
+  // The grid creates one editor instance per editing session.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+ },[]);
+ useEffect(()=>{list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({block:'nearest'});},[active,query]);
+ const update=(q:string)=>{setQuery(q);setIndex(0);onValueChange(exact(q));};
+ const choose=(account:Account)=>{onValueChange(account.code);};
+ return <div style={{background:'#fff',color:'#223147',padding:8,minWidth:300,maxWidth:460,border:'1px solid #cbd5e1',borderRadius:6}}>
+  <input ref={input} role="combobox" aria-label="Search account code or description" aria-expanded="true"
+   aria-controls={listId} aria-autocomplete="list" aria-activedescendant={matches.length?listId+'-'+active:undefined}
+   value={query} placeholder="Type account code or description" style={{width:'100%'}}
+   onChange={e=>update(e.target.value)}
+   onKeyDown={e=>{
+    if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+     e.preventDefault();e.stopPropagation();
+     setIndex(i=>Math.max(0,Math.min(matches.length-1,i+(e.key==='ArrowDown'?1:-1))));return;
+    }
+    if(e.key==='Enter'||e.key==='Tab'){
+     e.preventDefault();e.stopPropagation();
+     if(matches[active]&&query.trim())choose(matches[active]);
+     if(e.key==='Tab')onKeyDown(e.nativeEvent);
+     else stopEditing();
+     return;
+    }
+    if(e.key==='Escape'){e.stopPropagation();onKeyDown(e.nativeEvent);return;}
+    e.stopPropagation();
+   }}/>
+  <div id={listId} ref={list} role="listbox" style={{maxHeight:240,overflowY:'auto',marginTop:4}}>
+   {matches.map((a,i)=><div key={a.code} id={listId+'-'+i} role="option" aria-selected={i===active}
+    style={{padding:'7px 8px',cursor:'pointer',background:i===active?'#e8f0f8':'#fff'}}
+    onMouseDown={e=>e.preventDefault()} onMouseEnter={()=>setIndex(i)}
+    onClick={()=>{choose(a);stopEditing();}}>{label(a)}</div>)}
+   {!matches.length&&<p style={{padding:8}}>No matching authorized accounts.</p>}
+  </div>
+ </div>;
+}
