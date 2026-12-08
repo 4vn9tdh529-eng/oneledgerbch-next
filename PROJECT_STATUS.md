@@ -1,15 +1,24 @@
 # OneLedger project status
 
+## Alpha 1 hosted closeout / Alpha 2 preparation — 2026-12-07
+
+- Vercel production records checked directly: frontend and backend both READY at alpha-1 commit 8d43a20. Frontend build and TypeScript passed in prior deployment logs; original public domain is https://oneledgerbch.vercel.app. User confirmed updated site looks good. Nine obsolete duplicate demo pages were removed from Git; backend and database were untouched by that correction.
+- Prior Codex report confirmed live shared rate limiter after verified backup restore: eight admitted username attempts, 40 admitted IP attempts across processes; 25 backend tests passed; all 176 mappings and matching audits preserved. These are reported prior local/DB results, not newly executed hosted tests.
+- Current independent HTTP probes could not resolve/reach deployment hosts from available execution tools. Actual hosted sign-in, employee approval, role checks, cookie behavior, rate limit and 176 mapping/history checks remain pending. No credentials requested, no production writes made, no protection bypass created.
+- Local workspace not accessible to ChatGPT; prior notes indicate the app folder lacked Git metadata, so do not blindly run git pull there. Remote alpha-1 verified at 8d43a20. Preserve local uncommitted work if later synchronizing.
+- Phase 5 plan is in PHASE5_PLAN.md. Full schema absent from repository; PHASE5_SCHEMA_INVENTORY.sql is proposed read-only catalog inspection, not a migration. No live database access or schema changes performed. Plan prepared for review, no implementation/deployment of Alpha 2 yet.
+- Earlier readiness and deployment paragraphs below describe historical states and are superseded by this dated closeout.
+
 ## Current state
 
-**Phase 4 is complete.** The live migration, restricted writer, and academic seed passed verification. Phase 5, push, and deployment are on hold for personal acceptance.
+**Phase 4 is complete.** The live migration, restricted writer, and academic seed passed verification. Alpha 1 is deployed; Phase 5 planning is underway. Hosted workflow acceptance and schema compatibility are outstanding.
 
 | Environment | Verified state |
 | --- | --- |
 | Local Next.js and FastAPI | Authentication, administrator employee requests and approvals, recovery workflows, and role and entity checks are implemented. The live Subsidiary Registry loads 50 operating subsidiaries plus Corporate HQ. The live Corporate Chart of Accounts loads 44 accounts. ERP Mapping has four interactive tier views. Approval and history use the isolated database in the Phase 4 preview. Journal Entries, Trial Balance, and General Ledger still use local or demo data. |
 | Live Supabase | The reviewed Phase 3 security migration is applied. RLS is enabled on the 23 application tables and direct public-schema grants for anon, authenticated, and service_role were revoked. The same zero-row publishable-key probes for users, transactions, and subsidiaries changed from HTTP 200 to HTTP 401. All application table row counts matched the verified backup. |
 | Local FastAPI database identity | FastAPI was cut over to the non-elevated oneledger_fastapi login, which inherits oneledger_api. The session signing secret was preserved. The restricted login reads reference data and supports existing account-management queries. Raw ledger access and mapping writes are denied. |
-| Vercel | https://oneledgerbch.vercel.app/dashboard serves the earlier demo build. Public browser checks observed traffic only to the Vercel host. The sign-in and admin employee API routes returned 404. Local changes have not been pushed or deployed. |
+| Vercel | Both Alpha 1 production deployments are READY at 8d43a20; user confirmed the updated site loads. See dated closeout for outstanding hosted checks. |
 | Streamlit | Retired. Compatibility with its direct Supabase access is no longer required. Preserve the old application, repository, and data. |
 
 ### Phase 3 migration and recovery
@@ -118,11 +127,11 @@ The normal local frontend uses port 3000. Use https://127.0.0.1:3443/login with 
 2. **Phase 2** — Employee management and entity permissions
 3. **Phase 3** — Subsidiary Registry, Corporate Chart of Accounts and database security
 4. **Phase 4** — Functional ERP mapping
-5. **Phase 5** — Live Journal Entry Manager
-6. **Phase 6** — CSV importing and validation
+5. **Phase 5** — Live Journal Entry Manager, Corporate Chart of Accounts management, Review Center and pre-posting intercompany approval
+6. **Phase 6** — CSV importing and validation, unmapped account and import exception review
 7. **Phase 7** — Live General Ledger
 8. **Phase 8** — Trial Balance
 9. **Phase 9** — Financial statements
-10. **Phase 10** — Corporate consolidation
+10. **Phase 10** — Corporate consolidation, intercompany matching, discrepancy review and elimination approvals
 11. **Phase 11** — Role-specific UI and performance improvements
 12. **Phase 12** — Final testing and deployment
