@@ -16,7 +16,7 @@ export function money(amount:string){
 export function cents(amount:string):bigint{
  const m=/^(-?)(\d+)(?:\.(\d+))?$/.exec(amount);
  if(!m)throw Error('Invalid report amount');
- return (BigInt(m[2])*100n+BigInt((m[3]??'').padEnd(2,'0').slice(0,2)))*(m[1]==='-'?-1n:1n);
+ return (BigInt(m[2])*BigInt(100)+BigInt((m[3]??'').padEnd(2,'0').slice(0,2)))*(m[1]==='-'?BigInt(-1):BigInt(1));
 }
 export function ledgerUrl(entity:string,period:string,account?:string,offset=0){
  const q=new URLSearchParams({entity,period});
@@ -25,13 +25,16 @@ export function ledgerUrl(entity:string,period:string,account?:string,offset=0){
  return '/financial-manager/general-ledger?'+q.toString();
 }
 export async function loadLedger(query:ReportQuery,trialBalance=false){
+ // Next can supply arrays for repeated query keys. Ignore them only after validating their shape.
+ const badQuery=Object.values(query).some(value=>value!==undefined&&typeof value!=='string');
+ if(badQuery)query={};
  const catalog=await readAccounting<JournalCatalog>('/api/v1/accounting/journal-catalog');
  const entities=catalog?.entities??[];
  const entity=query.entity??(entities.length===1?entities[0].entity_id:entities.find(e=>e.entity_id==='992580')?.entity_id??entities[0]?.entity_id??'');
  const period=query.period??new Date().toISOString().slice(0,7);
  const account=trialBalance?undefined:query.account;
  const offset=trialBalance?0:Number(query.offset??'0');
- if(!entities.some(e=>e.entity_id===entity)||!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)||period.startsWith('0000')||
+ if(badQuery||!entities.some(e=>e.entity_id===entity)||!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)||period.startsWith('0000')||
    !Number.isSafeInteger(offset)||offset<0||offset>1000000||
    (account!==undefined&&(account.length>136||(!account.startsWith('account:')&&account!=='missing:')))){
   return {entities,entity,period,account,offset:0,report:null,error:catalog?'Select an authorized entity and valid report filters.':'Entity catalog unavailable.'};
