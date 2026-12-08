@@ -58,7 +58,7 @@ BEGIN
   SELECT b.uploaded_by,b.status INTO v_creator,v_status FROM public.import_batches b WHERE b.batch_id=p_batch AND b.subsidiary_id=p_entity;
  ELSE RAISE EXCEPTION 'Invalid batch reference' USING ERRCODE='22023'; END IF;
  IF NOT FOUND THEN RAISE EXCEPTION 'Batch not accessible' USING ERRCODE='42501'; END IF;
- v_full:=v_role<>'viewer' AND (v_mode='corporate' OR v_creator=p_actor);
+ v_full:=COALESCE(v_role<>'viewer' AND (v_mode='corporate' OR v_creator=p_actor),false);
  IF NOT v_full AND NOT EXISTS(SELECT 1 FROM public.transactions t WHERE t.batch_origin=p_kind AND t.batch_number=p_batch AND t.subsidiary_id=p_entity) THEN RAISE EXCEPTION 'Batch not accessible' USING ERRCODE='42501'; END IF;
  IF p_kind='import' AND v_full AND EXISTS(SELECT 1 FROM oneledger_import_private.stages WHERE batch_id=p_batch) THEN
   SELECT (oneledger_import_private.read_batches(p_actor,p_entity,p_batch,0))->0 INTO v_result;
@@ -102,6 +102,8 @@ BEGIN
   RAISE EXCEPTION 'Source identity or line count changed' USING ERRCODE='22023'; END IF;
  UPDATE oneledger_import_private.groups SET snapshot=p_snapshot,status='draft',revision=g.revision+1,reviewer=NULL,approved_snapshot=NULL,last_comment=p_comment WHERE batch_id=p_batch AND group_no=p_group;
  INSERT INTO oneledger_import_private.events(batch_id,group_no,revision,actor,action,comment,snapshot) VALUES(p_batch,p_group,g.revision+1,p_actor,'correct',p_comment,p_snapshot);
+ UPDATE oneledger_import_private.stages SET revision=s.revision+1 WHERE batch_id=p_batch;
+ INSERT INTO oneledger_import_private.events(batch_id,group_no,revision,actor,action,comment,snapshot) VALUES(p_batch,0,s.revision+1,p_actor,'group_corrected',p_comment,jsonb_build_object('group_no',p_group,'group_revision',g.revision+1));
  v_status:=oneledger_import_private.update_status(p_batch,p_actor);
  RETURN jsonb_build_object('batch_id',p_batch,'revision',g.revision+1,'status',v_status);
 END $$;
@@ -182,7 +184,7 @@ BEGIN
 END $$;
 
 
-CREATE FUNCTION oneledger_import_private.read_batches(p_actor text,p_entity text,p_batch integer,p_offset integer,p_limit integer)
+CREATE FUNCTION oneledger_import_private.read_batches(p_actor text,p_entity text,p_batch integer,p_offset integer,p_limit integer,p_review boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE v_mode text; result jsonb;
 BEGIN
@@ -203,12 +205,12 @@ BEGIN
  'history',(SELECT COALESCE(jsonb_agg(jsonb_build_object('action',e.action,'actor',e.actor,'at',e.occurred_at,'comment',e.comment) ORDER BY e.revision),'[]'::jsonb) FROM oneledger_import_private.events e WHERE e.batch_id=b.batch_id AND e.group_no=0)) END AS item
  FROM public.import_batches b JOIN oneledger_import_private.stages s USING(batch_id)
  WHERE b.subsidiary_id=p_entity AND (b.uploaded_by=p_actor OR v_mode='corporate')
- AND (p_batch IS NULL OR b.batch_id=p_batch) ORDER BY b.batch_id DESC LIMIT p_limit OFFSET CASE WHEN p_batch IS NULL THEN p_offset ELSE 0 END) z;
+ AND (p_batch IS NULL OR b.batch_id=p_batch) AND (p_batch IS NOT NULL OR NOT p_review OR EXISTS(SELECT 1 FROM oneledger_import_private.groups g WHERE g.batch_id=b.batch_id AND g.status IN ('blocked','pending_review','approved','rejected'))) ORDER BY b.batch_id DESC LIMIT p_limit OFFSET CASE WHEN p_batch IS NULL THEN p_offset ELSE 0 END) z;
  RETURN result;
 END $$;
 
-REVOKE ALL ON FUNCTION oneledger_import_private.read_batches(text,text,integer,integer,integer) FROM PUBLIC,anon,authenticated,service_role,oneledger_api,oneledger_fastapi;
-GRANT EXECUTE ON FUNCTION oneledger_import_private.read_batches(text,text,integer,integer,integer) TO oneledger_api;
+REVOKE ALL ON FUNCTION oneledger_import_private.read_batches(text,text,integer,integer,integer,boolean) FROM PUBLIC,anon,authenticated,service_role,oneledger_api,oneledger_fastapi;
+GRANT EXECUTE ON FUNCTION oneledger_import_private.read_batches(text,text,integer,integer,integer,boolean) TO oneledger_api;
 REVOKE ALL ON FUNCTION oneledger_draft_private.search_journals(text,text,integer,text,text,text,text,boolean,integer,integer),oneledger_draft_private.journal_lookup(text,text,text,integer) FROM PUBLIC,anon,authenticated,service_role,oneledger_api,oneledger_fastapi;
 GRANT EXECUTE ON FUNCTION oneledger_draft_private.search_journals(text,text,integer,text,text,text,text,boolean,integer,integer),oneledger_draft_private.journal_lookup(text,text,text,integer) TO oneledger_api;
 COMMIT;

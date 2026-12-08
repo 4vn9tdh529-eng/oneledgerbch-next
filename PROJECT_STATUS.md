@@ -1,5 +1,8 @@
 # OneLedger project status
 
+## Alpha 2 journal workspace UAT refinements — 2026-12-08
+- User reported Phase 5/6/7/8 isolated regression passed (89 tests, 122 posted lines, $98.54 debit/credit movement and $91.89 TB per side); local fixes must be reconciled, not discarded. New source candidate reorganizes CSV and journal workspaces per UAT feedback; see JOURNAL_WORKSPACE_PLAN.md and additive migration. Pending new regression and user acceptance. No production changes.
+
 ## Alpha 2 refinement — 2026-12-08
 - User accepted Phase 5 on roadmap; line-specific vendor change pending isolated verification. Phases 7–8 verified before latest line-specific change. Phase 6 expanded candidate includes partial group processing, unified review count, history pagination, HQ, posted source drill-down and reversals; pending rehearsal. See PHASE6_PLAN.md.
 - Phase 10 UI refinement (user request): clean up clickable financial amounts, journal/batch references, account codes and drill-down navigation; consistent hover and keyboard focus styling. Preserve accounting controls. Functional posted CSV source drill-down is coded in Phase 6; clean styling and manual journal drill-down remain Phase 10 refinements.

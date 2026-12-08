@@ -134,7 +134,7 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly,initialKey}:{us
   },[storageKey,entity,readOnly,initialKey]);
   const refreshDrafts = async()=>{
     try{
-      const data=await draftRequest<{drafts:DraftSummary[]}>(new URLSearchParams({entity}));
+      await draftRequest<{drafts:DraftSummary[]}>(new URLSearchParams({entity}));
       setDraftAvailable(true);setListError('');
     }catch(error){
       setDraftAvailable(false);
@@ -143,7 +143,7 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly,initialKey}:{us
   };
   useEffect(()=>{
     let active=true;
-    draftRequest<{drafts:DraftSummary[]}>(new URLSearchParams({entity})).then(data=>{
+    draftRequest<{drafts:DraftSummary[]}>(new URLSearchParams({entity})).then(()=>{
       if(active){setDraftAvailable(true);setListError('');}
     }).catch(error=>{
       if(active){setDraftAvailable(false);setListError(error instanceof Error?error.message:'Persistent drafts unavailable.');}

@@ -7,7 +7,7 @@ export default async function ImportSource({searchParams}:{searchParams:Promise<
  const q=await searchParams;
  const entity=q.entity??'',batch=q.batch??'',offset=Number(q.offset??'0');
  if(typeof entity!=='string'||typeof batch!=='string'||!/^(?:992580|5090(?:0[1-9]|[1-4][0-9]|50))$/.test(entity)||!/^\d{1,10}$/.test(batch)||Number(batch)>2147483647||Number(batch)<1||!Number.isSafeInteger(offset)||offset<0||offset>10000000)notFound();
- const data=await readAccounting<Source>('/api/v1/accounting/import-source?'+new URLSearchParams({entity,batch,offset:String(offset)}));
+ const data=await readAccounting<Source>(`/api/v1/accounting/import-source?${new URLSearchParams({entity,batch,offset:String(offset)})}`);
  const href=(n:number)=>'/csv-import/source?'+new URLSearchParams({entity,batch,offset:String(n)});
  return <><div className="heading-line"><div><div className="eyebrow">ACCOUNTING / IMPORT SOURCE</div><h1>Import #{batch}</h1><p className="muted">Posted source transactions · {entity}</p></div><Link className="btn" href={'/financial-manager/general-ledger?'+new URLSearchParams({entity,...(data?.period?{period:data.period}:{})})}>General Ledger</Link></div>
  {!data?<p className="warning">Posted import source unavailable.</p>:<div className="panel"><h2>{data.filename}</h2><p className="muted">Uploaded by {data.uploader} · {data.period??'Historical period'}</p><p className="muted" style={{overflowWrap:'anywhere'}}>SHA-256: {data.file_sha256}</p><p>Only posted source lines appear here. Unposted or rejected lines are excluded.</p>

@@ -13,7 +13,8 @@ type Group={group_no:number;transaction_id:string;status:string;rows:{source_lin
 type Detail={batch_id:number;entity:string;status:string;rows?:Row[];groups?:Group[];history?:History[]};
 type Filters={batch:string;entity:string;creator:string;period:string;status:string;transaction:string};
 const empty:Filters={batch:'',entity:'',creator:'',period:'',status:'',transaction:''};
-const label=(s:string)=>({draft:'Saved Draft',rejected:'Returned',partial:'Partially Posted',pending_review:'Pending Review'}[s]??s.replaceAll('_',' '));
+const statusLabels:Record<string,string>={draft:'Saved Draft',rejected:'Returned',partial:'Partially Posted',pending_review:'Pending Review',posted:'Posted',approved:'Approved',blocked:'Blocked',dismissed:'Dismissed'};
+const label=(s:string)=>statusLabels[s]??s.replaceAll('_',' ');
 const editUrl=(b:Batch)=>'/journal-entries/edit?'+new URLSearchParams({entity:b.entity,batch:String(b.batch_id),kind:b.kind});
 export default function JournalSearch({catalog,actor,edit,initialBatch,initialEntity,initialKind,saved=false}:{catalog:JournalCatalog;actor:string;edit:boolean;initialBatch?:number;initialEntity?:string;initialKind?:'journal'|'import';saved?:boolean}){
  const router=useRouter();
@@ -25,6 +26,7 @@ export default function JournalSearch({catalog,actor,edit,initialBatch,initialEn
  const [error,setError]=useState('');const [busy,setBusy]=useState(false);
  const [linePage,setLinePage]=useState(0);const [lineSize,setLineSize]=useState(10);
  const [group,setGroup]=useState<number|null>(null);
+ const [reversalDate,setReversalDate]=useState('');const [reversing,setReversing]=useState(false);const [notice,setNotice]=useState('');
  const auto=useRef(false);
  useEffect(()=>{
   let active=true;setBusy(true);setError('');
@@ -37,7 +39,7 @@ export default function JournalSearch({catalog,actor,edit,initialBatch,initialEn
   return()=>{active=false;};
  },[applied,page,size,edit,initialBatch,initialEntity,initialKind]);
  useEffect(()=>{
-  let active=true;setDetail(null);setGroup(null);setLinePage(0);
+  let active=true;setDetail(null);setGroup(null);setLinePage(0);setReversalDate('');setNotice('');
   if(!selected||edit)return;
   fetch('/api/journal-search?'+new URLSearchParams({detail:'1',entity:selected.entity,batch:String(selected.batch_id),kind:selected.kind}),{cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error||'Batch unavailable');return d as Detail;}).then(d=>{if(active)setDetail(d);}).catch(e=>{if(active)setError(e.message);});
   return()=>{active=false;};
@@ -45,6 +47,20 @@ export default function JournalSearch({catalog,actor,edit,initialBatch,initialEn
  const field=(key:keyof Filters,value:string)=>setFilters(f=>({...f,[key]:value}));
  const chosen=detail?.groups?.find(g=>g.group_no===group);
  const rows:Row[]=chosen?chosen.rows.map(r=>({id:r.source_line,transaction_id:chosen.transaction_id,account:catalog.mode==='corporate'?r.corporate_code??r.raw.account_code:r.raw.account_code,debit:r.raw.debit_amount,credit:r.raw.credit_amount,date:r.raw.transaction_date,notes:r.raw.notes,partner:r.resolved_counterparty})):detail?.rows??[];
+ const reverse=async()=>{
+  if(!selected||!reversalDate||reversing||!catalog.can_edit||catalog.mode!=='corporate')return;
+  const manual=selected.kind==='journal';
+  if(manual?(!selected.draft_key||selected.status!=='posted'):chosen?.status!=='posted')return;
+  if(!window.confirm('Create a reversal draft? Original posted records remain unchanged.'))return;
+  setReversing(true);setError('');
+  try{
+    const payload=manual?{entity:selected.entity,original_key:selected.draft_key,new_key:crypto.randomUUID(),reversal_date:reversalDate}:{entity:selected.entity,batch_id:selected.batch_id,transaction_id:chosen?.transaction_id,new_key:crypto.randomUUID(),reversal_date:reversalDate};
+    const res=await fetch(manual?'/api/journal-workflow?action=reversal':'/api/import-reversal',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify(payload)});
+    const data=await res.json();if(!res.ok)throw Error(data.error||'Reversal failed');
+    setNotice('Reversal draft #'+data.batch_id+' created.');
+    router.push('/journal-entries/edit?'+new URLSearchParams({entity:selected.entity,batch:String(data.batch_id),kind:'journal'}),{scroll:false});
+  }catch(e){setError(e instanceof Error?e.message:'Reversal failed');}finally{setReversing(false);}
+ };
  const open=(b:Batch)=>{if(edit){router.push(editUrl(b),{scroll:false});}else setSelected(b);};
  return <><div className="heading-line"><div><div className="eyebrow">ACCOUNTING / GENERAL JOURNAL</div><h1>{edit?'Edit Journal Entry':'Look Up Journal Entry'}</h1><p className="muted">{edit?'Find your editable journal batches and request posting.':'Search authorized posted and unposted journal batches.'}</p></div></div>
  <section className="panel"><form onSubmit={e=>{e.preventDefault();setSelected(null);setPage(0);setApplied({...filters});}}><div className="accounting-controls">
@@ -65,7 +81,8 @@ export default function JournalSearch({catalog,actor,edit,initialBatch,initialEn
  {!detail?<p>Loading details…</p>:<>{detail.groups&&<label>Transaction <select value={group??''} onChange={e=>{setGroup(e.target.value?Number(e.target.value):null);setLinePage(0);}}><option value="">Select transaction</option>{detail.groups.map(g=><option key={g.group_no} value={g.group_no}>{g.transaction_id||'(missing ID)'} — {label(g.status)}</option>)}</select></label>}
  <div className="table-scroll"><table className="ledger-table"><thead><tr><th>Transaction ID</th><th>Account</th><th>Debit</th><th>Credit</th><th>Date</th><th>Partner</th><th>Notes</th></tr></thead><tbody>{rows.slice(linePage*lineSize,(linePage+1)*lineSize).map(r=><tr key={r.id}><td>{r.transaction_id??'—'}</td><td>{r.account??'—'}</td><td>{r.debit}</td><td>{r.credit}</td><td>{r.date}</td><td>{r.partner??'—'}</td><td>{r.notes??'—'}</td></tr>)}</tbody></table></div>
  <Pagination total={rows.length} page={linePage} size={lineSize} onPage={setLinePage} onSize={n=>{setLineSize(n);setLinePage(0);}}/>
- <h3>Audit History</h3>{(chosen?.history??detail.history??[]).map((h,i)=><p key={i}>{h.at} · {h.actor} · {label(h.action)} {h.comment??''}</p>)}
+ {catalog.can_edit&&catalog.mode==='corporate'&&((selected.kind==='journal'&&selected.status==='posted'&&selected.draft_key)||(selected.kind==='import'&&chosen?.status==='posted'))&&<div className="journal-actions"><label>Reversal date <input type="date" value={reversalDate} onChange={e=>setReversalDate(e.target.value)} disabled={reversing}/></label><button className="btn" disabled={reversing||!reversalDate} onClick={()=>void reverse()}>Create Reversal Draft</button></div>}
+ {notice&&<p role="status">{notice}</p>}<h3>Audit History</h3>{(chosen?.history??detail.history??[]).map((h,i)=><p key={i}>{h.at} · {h.actor} · {label(h.action)} {h.comment??''}</p>)}
  </>}</section>}
  </>;
 }

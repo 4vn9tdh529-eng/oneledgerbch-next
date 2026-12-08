@@ -9,10 +9,10 @@ def stage(identity,entity,period,filename,raw):
         return c.execute('SELECT oneledger_import_private.stage(%s,%s,%s,%s,%s,%s) AS result',
             (identity['username'],entity,period,filename,raw,Jsonb(snapshot))).fetchone()['result']
 
-def read(actor,entity,batch,offset=0,limit=100):
+def read(actor,entity,batch,offset=0,limit=100,review=False):
     with db() as c:
         c.execute('SET TRANSACTION READ ONLY')
-        return c.execute('SELECT oneledger_import_private.read_batches(%s,%s,%s,%s,%s) AS result',(actor,entity,batch,offset,limit)).fetchone()['result']
+        return c.execute('SELECT oneledger_import_private.read_batches(%s,%s,%s,%s,%s,%s) AS result',(actor,entity,batch,offset,limit,review)).fetchone()['result']
 
 def act(actor,entity,batch,revision,action,comment,group=None):
     with db() as c:
