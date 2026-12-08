@@ -24,14 +24,16 @@ BEGIN
    OR EXISTS(SELECT 1 FROM public.transactions t WHERE t.batch_origin='journal' AND t.batch_number=b.batch_id AND t.subsidiary_id=a.entity)
   LEFT JOIN oneledger_draft_private.drafts d ON d.batch_id=b.batch_id AND d.entity_id=a.entity
   WHERE b.deleted_at IS NULL AND (b.status='posted' OR (v_role<>'viewer' AND (v_corp OR b.created_by=p_actor)))
+    AND (v_role<>'viewer' OR EXISTS(SELECT 1 FROM public.transactions t
+      WHERE t.batch_origin='journal' AND t.batch_number=b.batch_id AND t.subsidiary_id=a.entity))
     AND (p_tx IS NULL OR EXISTS(SELECT 1 FROM public.transactions t WHERE t.batch_origin='journal' AND t.batch_number=b.batch_id AND t.subsidiary_id=a.entity AND t.transaction_id=p_tx)
-       OR EXISTS(SELECT 1 FROM public.journal_lines l WHERE l.batch_id=b.batch_id AND l.subsidiary_id=a.entity AND l.transaction_id=p_tx))
+       OR (b.status<>'posted' AND EXISTS(SELECT 1 FROM public.journal_lines l WHERE l.batch_id=b.batch_id AND l.subsidiary_id=a.entity AND l.transaction_id=p_tx)))
  ), imported AS (
   SELECT 'import'::text kind,b.batch_id,a.entity,b.uploaded_by creator,b.uploaded_at created,b.posting_month period,CASE WHEN v_role='viewer' OR (NOT v_corp AND b.uploaded_by<>p_actor) THEN 'posted' ELSE b.status END status,
    b.description,NULL::uuid draft_key,
    (v_role IN ('admin','accountant') AND b.uploaded_by=p_actor AND EXISTS(SELECT 1 FROM oneledger_import_private.groups g WHERE g.batch_id=b.batch_id AND g.status IN ('draft','blocked','rejected'))) editable
   FROM public.import_batches b JOIN allowed a ON a.entity=b.subsidiary_id
-  WHERE (b.status='posted' OR (v_role<>'viewer' AND (v_corp OR b.uploaded_by=p_actor)) OR EXISTS(SELECT 1 FROM public.transactions t WHERE t.batch_origin='import' AND t.batch_number=b.batch_id AND t.subsidiary_id=a.entity))
+  WHERE ((v_role<>'viewer' AND (v_corp OR b.uploaded_by=p_actor)) OR EXISTS(SELECT 1 FROM public.transactions t WHERE t.batch_origin='import' AND t.batch_number=b.batch_id AND t.subsidiary_id=a.entity))
     AND (p_tx IS NULL OR EXISTS(SELECT 1 FROM public.transactions t WHERE t.batch_origin='import' AND t.batch_number=b.batch_id AND t.subsidiary_id=a.entity AND t.transaction_id=p_tx)
      OR (v_role<>'viewer' AND (v_corp OR b.uploaded_by=p_actor) AND EXISTS(SELECT 1 FROM oneledger_import_private.groups g WHERE g.batch_id=b.batch_id AND g.transaction_id=p_tx)))
  ), filtered AS (
@@ -64,7 +66,6 @@ BEGIN
  IF NOT v_full AND NOT EXISTS(SELECT 1 FROM public.transactions t WHERE t.batch_origin=p_kind AND t.batch_number=p_batch AND t.subsidiary_id=p_entity) THEN RAISE EXCEPTION 'Batch not accessible' USING ERRCODE='42501'; END IF;
  IF p_kind='import' AND v_full AND EXISTS(SELECT 1 FROM oneledger_import_private.stages WHERE batch_id=p_batch) THEN
   SELECT (oneledger_import_private.read_batches(p_actor,p_entity,p_batch,0))->0 INTO v_result;
-  RETURN v_result;
  END IF;
  IF p_kind='journal' AND v_full AND v_status<>'posted' THEN
   SELECT COALESCE(jsonb_agg(jsonb_build_object('id',l.line_id,'transaction_id',l.transaction_id,'account',CASE WHEN v_mode='corporate' THEN l.account_code ELSE l.source_account_code END,'debit',l.debit_amount,'credit',l.credit_amount,'date',l.transaction_date,'notes',l.notes,'partner',l.phase5_line_partner) ORDER BY l.line_id),'[]'::jsonb) INTO v_rows
@@ -72,6 +73,9 @@ BEGIN
  ELSE
   SELECT COALESCE(jsonb_agg(jsonb_build_object('id',t.record_id,'transaction_id',t.transaction_id,'account',CASE WHEN v_mode='corporate' THEN t.account_code ELSE t.source_account_code END,'debit',t.debit_amount::text,'credit',t.credit_amount::text,'date',t.transaction_date,'notes',t.notes,'partner',t.phase5_counterparty) ORDER BY t.record_id),'[]'::jsonb) INTO v_rows
   FROM public.transactions t WHERE t.batch_origin=p_kind AND t.batch_number=p_batch AND t.subsidiary_id=p_entity;
+ END IF;
+ IF v_result IS NOT NULL THEN
+  RETURN v_result||jsonb_build_object('rows',v_rows);
  END IF;
  -- Only full authorized access exposes batch-wide history; legacy multi-entity journal history is not exposed.
  IF p_kind='journal' AND v_full AND EXISTS(SELECT 1 FROM oneledger_draft_private.drafts d WHERE d.batch_id=p_batch AND d.entity_id=p_entity) THEN
@@ -136,7 +140,9 @@ BEGIN
   IF NOT FOUND OR b.uploaded_by<>p_actor OR b.posting_month<>p_month THEN RAISE EXCEPTION 'File already exists' USING ERRCODE='OL409'; END IF;
   IF s.raw_file IS DISTINCT FROM p_raw THEN RAISE EXCEPTION 'File changed' USING ERRCODE='OL409'; END IF;
   IF s.snapshot=p_snapshot AND NOT EXISTS(SELECT 1 FROM oneledger_import_private.groups WHERE batch_id=b.batch_id AND status IN ('rejected','blocked')) THEN
-   RETURN jsonb_build_object('batch_id',b.batch_id,'revision',s.revision,'status',b.status,'replayed',true); END IF;
+   RETURN jsonb_build_object('batch_id',b.batch_id,'revision',s.revision,'status',b.status,'replayed',true,
+    'editable',EXISTS(SELECT 1 FROM oneledger_import_private.groups g0
+     WHERE g0.batch_id=b.batch_id AND g0.status IN ('draft','blocked','rejected'))); END IF;
   v_batch:=b.batch_id; v_rev:=s.revision+1;
  ELSE
   v_rev:=1;
@@ -182,7 +188,9 @@ BEGIN
  IF EXISTS(SELECT 1 FROM oneledger_import_private.groups WHERE batch_id=v_batch AND group_no>v_no) THEN RAISE EXCEPTION 'File grouping changed' USING ERRCODE='OL409'; END IF;
  INSERT INTO oneledger_import_private.events(batch_id,group_no,revision,actor,action,snapshot) VALUES(v_batch,0,v_rev,p_actor,'stage',p_snapshot);
  v_status:=oneledger_import_private.update_status(v_batch,p_actor);
- RETURN jsonb_build_object('batch_id',v_batch,'revision',v_rev,'status',v_status);
+ RETURN jsonb_build_object('batch_id',v_batch,'revision',v_rev,'status',v_status,
+  'editable',EXISTS(SELECT 1 FROM oneledger_import_private.groups g0
+   WHERE g0.batch_id=v_batch AND g0.status IN ('draft','blocked','rejected')));
 END $$;
 
 

@@ -46,7 +46,10 @@ export default function JournalSearch({catalog,actor,edit,initialBatch,initialEn
  },[selected,edit]);
  const field=(key:keyof Filters,value:string)=>setFilters(f=>({...f,[key]:value}));
  const chosen=detail?.groups?.find(g=>g.group_no===group);
- const rows:Row[]=chosen?chosen.rows.map(r=>({id:r.source_line,transaction_id:chosen.transaction_id,account:catalog.mode==='corporate'?r.corporate_code??r.raw.account_code:r.raw.account_code,debit:r.raw.debit_amount,credit:r.raw.credit_amount,date:r.raw.transaction_date,notes:r.raw.notes,partner:r.resolved_counterparty})):detail?.rows??[];
+ const rows:Row[]=chosen?.status==='posted'
+  ?(detail?.rows??[]).filter(r=>r.transaction_id===chosen.transaction_id)
+  :chosen?chosen.rows.map(r=>({id:r.source_line,transaction_id:chosen.transaction_id,account:catalog.mode==='corporate'?r.corporate_code??r.raw.account_code:r.raw.account_code,debit:r.raw.debit_amount,credit:r.raw.credit_amount,date:r.raw.transaction_date,notes:r.raw.notes,partner:r.resolved_counterparty}))
+  :detail?.groups?[]:detail?.rows??[];
  const reverse=async()=>{
   if(!selected||!reversalDate||reversing||!catalog.can_edit||catalog.mode!=='corporate')return;
   const manual=selected.kind==='journal';

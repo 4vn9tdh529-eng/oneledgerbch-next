@@ -5,7 +5,7 @@ Adopted December 7, 2026. User confirmed there is no pre-existing required CSV f
 | Header | Meaning |
 | --- | --- |
 | transaction_id | Stable source transaction reference, identical across all lines of one transaction. Unique per originating entity across uploads, not an assigned OneLedger batch ID. |
-| subsidiary_id | Posting entity, must match the authorized entity selected for the upload. |
+| subsidiary_id | Required for upload. Use the same posting entity on every row. OneLedger reads this value from the file and checks the uploader’s access. |
 | account_code | Original local ERP account code, stored as text; resolve by the originating entity's registry tier. Subsidiary imports use local ERP codes even for corporate uploaders. HQ 992580 uses corporate codes directly (native tier 0). |
 | debit_amount | Nonnegative decimal USD amount, max two decimal places. |
 | credit_amount | Nonnegative decimal USD amount, max two decimal places. Exactly one side positive per populated row; leave the other blank or zero. |
@@ -14,7 +14,7 @@ Adopted December 7, 2026. User confirmed there is no pre-existing required CSV f
 | intercompany_flag | 0 for ordinary, 1 for declared intercompany. Set 1 only on applicable intercompany rows; ordinary rows remain 0. Classified accounts and a supplied partner also trigger detection. |
 | counterparty_id | Blank for ordinary rows; valid different registry entity, canonical V-code or configured origin-specific ERP alias for applicable intercompany rows. At most one resolved partner per transaction. |
 
-Use UTF-8, comma delimiters, one header row, no totals/footer or extra blank rows, quote notes containing commas or quotes. Preserve original account codes as text in Excel; avoid currency symbols, thousands separators or rounded values. Blank template contains header only; add actual lines before uploading. Five required parser headers are transaction_id, account_code, debit_amount, credit_amount, transaction_date; all nine canonical template columns are recommended. Optional columns are supported by the existing parser; absent subsidiary_id means selected entity, absent notes blank, absent flag 0, absent counterparty blank. Missing intercompany details must block validation when known designated accounts indicate intercompany activity.
+Use UTF-8, comma delimiters, one header row, and no totals, footer, or extra blank rows. Quote notes containing commas or quotes. Keep account codes as text in Excel and omit currency symbols and thousands separators. Uploads require transaction_id, subsidiary_id, account_code, debit_amount, credit_amount, and transaction_date. The remaining template columns are optional. Omitted notes and counterparty default to blank, and an omitted intercompany flag defaults to 0. Classified intercompany lines require a valid partner.
 
 Upload one entity and month per file. Each transaction must balance independently. Example is synthetic and uses verified Tier 1 local codes for subsidiary 509004; transaction 001 is $5,000 cash sales, transaction 002 is a $1,500 intercompany advance to 509024. Both balance; total debits and credits $6,500 each. The second requires review before posting. Use fresh transaction IDs for unrelated transactions; never change IDs simply to bypass duplicate protection.
 

@@ -32,7 +32,7 @@ export default function ImportClient(){
  const saveBatch=async()=>{
   if(busy||!period||!file||!result)return;
   setBusy(true);setError('');setNotice('');
-  try{const res=await fetch('/api/import-preview?'+new URLSearchParams({period,filename:file.name}),{method:'POST',headers:{'Content-Type':'text/csv'},body:file,cache:'no-store'});const data=await res.json();if(!res.ok)throw Error(data.error||'Unable to save import');window.dispatchEvent(new Event('oneledger:review-changed'));router.push('/journal-entries/'+(['posted','pending_review','approved','dismissed'].includes(data.status)?'lookup':'edit')+'?'+new URLSearchParams({entity:result.entity,batch:String(data.batch_id),kind:'import',saved:'1'}));}catch(e){setError(e instanceof Error?e.message:'Save failed; refresh before retrying.');}finally{setBusy(false);}
+  try{const res=await fetch('/api/import-preview?'+new URLSearchParams({period,filename:file.name}),{method:'POST',headers:{'Content-Type':'text/csv'},body:file,cache:'no-store'});const data=await res.json();if(!res.ok)throw Error(data.error||'Unable to save import');window.dispatchEvent(new Event('oneledger:review-changed'));router.push('/journal-entries/'+(data.editable?'edit':'lookup')+'?'+new URLSearchParams({entity:result.entity,batch:String(data.batch_id),kind:'import',saved:'1'}));}catch(e){setError(e instanceof Error?e.message:'Save failed; refresh before retrying.');}finally{setBusy(false);}
  };
  return <>
   <div className="panel"><div className="table-header"><div><strong>Upload a OneLedger CSV</strong><p>Include the same subsidiary_id on every row. One posting entity and one posting month per file. HQ uses corporate account codes; subsidiaries use their own ERP codes. Maximum 2 MB and 5,000 lines.</p></div></div>

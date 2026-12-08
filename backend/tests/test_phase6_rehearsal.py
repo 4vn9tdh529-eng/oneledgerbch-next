@@ -74,9 +74,15 @@ class Phase6Rehearsal(unittest.TestCase):
                 before=call('review_count',reviewer)
                 staged=save(lines)
                 batch=staged['batch_id']
-                self.assertEqual(save(lines,'renamed.csv')['batch_id'],batch)
+                revalidated=save(lines,'renamed.csv')
+                self.assertEqual(revalidated['batch_id'],batch)
+                self.assertGreater(revalidated['revision'],staged['revision'])
                 self.assertEqual(ledger(batch),[])
-                self.assertEqual(action(batch,staged['revision'],'request_post')['status'],'partial')
+                with self.assertRaises(psycopg.Error) as stale:
+                    action(batch,staged['revision'],'request_post')
+                self.assertEqual(stale.exception.sqlstate,'OL409')
+                self.assertEqual(ledger(batch),[])
+                self.assertEqual(action(batch,revalidated['revision'],'request_post')['status'],'partial')
                 self.assertEqual(ledger(batch),[(tx1,0,None,2)])
                 groups={g['transaction_id']:g for g in detail(batch)['groups']}
                 self.assertEqual([groups[x]['status'] for x in (tx1,tx2,tx3)],['posted','pending_review','blocked'])
