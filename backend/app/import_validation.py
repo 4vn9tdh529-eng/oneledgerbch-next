@@ -1,6 +1,6 @@
 """Offline Phase 6 CSV validation; no database access or posting.
 
-The canonical header is provisional until the actual ERP export is inspected.
+The canonical header is documented in PHASE6_CSV_FORMAT.md.
 The caller must supply server-authorized entity/month and trusted mappings.
 """
 import csv

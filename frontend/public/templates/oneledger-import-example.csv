@@ -1,0 +1,5 @@
+transaction_id,subsidiary_id,account_code,debit_amount,credit_amount,notes,transaction_date,intercompany_flag,counterparty_id
+DEMO-202612-001,509004,00-101000,5000.00,,Cash sales,2026-12-07,0,
+DEMO-202612-001,509004,00-401000,,5000.00,Cash sales,2026-12-07,0,
+DEMO-202612-002,509004,00-106000,1500.00,,Intercompany advance,2026-12-07,1,509024
+DEMO-202612-002,509004,00-101000,,1500.00,Intercompany advance,2026-12-07,1,509024

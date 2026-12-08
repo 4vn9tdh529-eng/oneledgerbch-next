@@ -161,3 +161,7 @@ Review Center, independent intercompany submission/approval/rejection/reopen, tr
 ## Phase 5 provisional handoff / Phase 6 start
 
 Phase 5 feature development provisionally closed; acceptance checklist remains entirely outstanding. No live migration or deployment approved. Phase 6 begins with offline CSV validation and ten passing isolated tests; original trans.csv unavailable, proposed canonical format requires confirmation. No upload UI, persistence, exception queue, duplicate enforcement or import posting yet. See PHASE5_ACCEPTANCE_CHECKLIST.md and PHASE6_PLAN.md. Preserve Alpha 1 production; do not enable import posting before Phase 5 sign-off.
+
+## Phase 4 recheck / Phase 6 CSV Format v1 (2026-12-07)
+
+Read-only Supabase recheck confirms 44 total and approved mappings per tier, 176 active destinations, 176 matching current revision audit events (destination and approver), zero missing audit events, 44 corporate accounts and 51 registry rows. Both Vercel production deployments READY at 8d43a20 on alpha-1. Phase 4 remains implementation/data-verified complete; one hosted permissions/history smoke check added to acceptance checklist. No production mutation performed. User confirmed there is no prescribed trans.csv format. OneLedger CSV Format v1 adopted, with blank and synthetic sample files in frontend/public/templates/. Existing offline validator supports the chosen headers; no new parser logic or integrated upload tested in this increment. Duplicate transaction enforcement and upload UI remain outstanding. See PHASE6_CSV_FORMAT.md.

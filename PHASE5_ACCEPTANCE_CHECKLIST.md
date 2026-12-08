@@ -13,6 +13,7 @@ Status: provisionally closed for feature development, acceptance pending. Do not
 - [ ] Create, edit description and deactivate corporate account; verify audit and historical classification protection.
 - [ ] Run restricted-grant checks and operational rollback; preserve records.
 - [ ] Run full backend suite and frontend typecheck/build, then one authenticated desktop browser smoke test.
+- [ ] Alpha 1 hosted Phase 4 smoke check: admin sees all four ERP tiers and approval history; subsidiary accountant/viewer cannot access mapping management. No live test mutation needed. Live read-only verification already confirmed 176 approved mappings, all active destinations, and 176 matching current audit events.
 - [ ] Record actual results, fix failures, accept Phase 5. Separate approval required for production migration/deployment.
 
 Use existing PHASE5_CANDIDATE.md and guarded backend/tests/test_phase5_rehearsal.py. The test harness itself is unexecuted; review it against the restore before using. No approval to provision paid resources. Track fixes in Phase 5 even while Phase 6 is underway.
