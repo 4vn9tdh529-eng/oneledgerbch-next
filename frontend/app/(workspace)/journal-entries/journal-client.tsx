@@ -55,18 +55,18 @@ function validDraft(value:unknown, entity:string):value is Line[] {
   });
 }
 
-export default function JournalClient({username,catalog}:{username:string;catalog:JournalCatalog}){
-  const [entity,setEntity] = useState(()=>catalog.entities.length===1 ? catalog.entities[0].entity_id :
-    catalog.entities.find(e=>e.entity_id==='992580')?.entity_id ?? '');
+export default function JournalClient({username,catalog,initialEntity,initialKey}:{username:string;catalog:JournalCatalog;initialEntity?:string;initialKey?:string}){
+  const [entity,setEntity] = useState(()=>initialEntity??(catalog.entities.length===1 ? catalog.entities[0].entity_id :
+    catalog.entities.find(e=>e.entity_id==='992580')?.entity_id ?? ''));
   const selected = catalog.entities.find(e=>e.entity_id===entity);
   const accounts = selected?.catalog_key ? catalog.catalogs[selected.catalog_key] ?? [] : [];
   return <>
-    <div className="heading-line"><div><div className="eyebrow">ACCOUNTING / GENERAL JOURNAL</div><h1>Journal Entries</h1>
+    <div className="heading-line"><div><div className="eyebrow">ACCOUNTING / GENERAL JOURNAL</div><h1>{initialKey?'Edit Journal Entry':'New Journal Entry'}</h1>
       <p className="muted">Authorized entity accounts · {catalog.mode==='corporate'?'Corporate chart':'Local ERP chart'}</p></div>
       <span className="pill">DRAFT WORKSPACE</span></div>
     <div className="warning"><strong>Draft workflow.</strong> Account selection uses approved reference data. Save the draft before posting, and save again after editing. Post directly here; transactions requiring review are held outside the ledger.</div>
     <div className="panel"><label htmlFor="journal-entity"><strong>Posting entity</strong></label>{' '}
-      <select id="journal-entity" value={selected?.entity_id ?? ''} disabled={catalog.entities.length<=1}
+      <select id="journal-entity" value={selected?.entity_id ?? ''} disabled={!!initialKey||catalog.entities.length<=1}
         onChange={e=>{if(!catalog.can_edit || !selected || window.confirm('Switch entity? Unsaved worksheet changes will be discarded. Saved drafts and local copies are retained.'))setEntity(e.target.value);}}>
         <option value="">Select authorized entity</option>
         {catalog.entities.map(e=><option key={e.entity_id} value={e.entity_id}>{e.entity_id} — {e.name}</option>)}
@@ -76,16 +76,16 @@ export default function JournalClient({username,catalog}:{username:string;catalo
         accounts.length+' available account codes · '+(catalog.can_edit?'One entity per worksheet':'Viewer access; editing disabled')}</p>
     </div>
     {selected && selected.catalog_key && <Worksheet key={selected.entity_id+':'+selected.catalog_key} username={username}
-      entity={selected.entity_id} catalogKey={selected.catalog_key} accounts={accounts} readOnly={!catalog.can_edit||accounts.length===0}/>}
+      initialKey={initialKey} entity={selected.entity_id} catalogKey={selected.catalog_key} accounts={accounts} readOnly={!catalog.can_edit||accounts.length===0}/>}
   </>;
 }
 
-function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:string;entity:string;catalogKey:string;accounts:Account[];readOnly:boolean}){
+function Worksheet({username,entity,catalogKey,accounts,readOnly,initialKey}:{username:string;entity:string;catalogKey:string;accounts:Account[];readOnly:boolean;initialKey?:string}){
   const storageKey = ['oneledger_v2_local_journal_draft',username,entity,catalogKey].map(encodeURIComponent).join(':');
   const [rows,setRows] = useState<Line[]>(()=>initial(entity));
   const [message,setMessage] = useState('');
   const [hydrated,setHydrated] = useState(false);
-  const [drafts,setDrafts] = useState<DraftSummary[]>([]);
+  const autoLoaded=useRef(false);
   const [draftAvailable,setDraftAvailable] = useState(false);
   const [listError,setListError] = useState('');
   const [busy,setBusy] = useState(false);
@@ -116,10 +116,10 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
   const partnerNames=useMemo(()=>new Map((partnerCatalog?.partners??[]).map(p=>[p.entity_id,p.code+' — '+p.entity_id])),[partnerCatalog]);
   const grid = useRef<AgGridReact<Line>>(null);
   const names = useMemo(()=>new Map(accounts.map(a=>[a.code,a.name])),[accounts]);
-  const editable = !readOnly && hydrated && !busy;
+  const editable = !readOnly && hydrated && !busy && (!initialKey||!!current);
   const savedAndUnchanged = !returnedUnsaved && !!current && savedFingerprint!==null && savedFingerprint===fingerprint(month,description,rows,manualIC);
   useEffect(()=>{
-    if (readOnly) {setRows(initial(entity));setHydrated(true);return;}
+    if (readOnly||initialKey) {setRows(initial(entity));setHydrated(true);return;}
     try{
       const raw = window.localStorage.getItem(storageKey);
       if(raw){
@@ -131,20 +131,20 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
       }
     }catch{setMessage('Local draft storage is unavailable.');}
     setHydrated(true);
-  },[storageKey,entity,readOnly]);
+  },[storageKey,entity,readOnly,initialKey]);
   const refreshDrafts = async()=>{
     try{
       const data=await draftRequest<{drafts:DraftSummary[]}>(new URLSearchParams({entity}));
-      setDrafts(data.drafts);setDraftAvailable(true);setListError('');
+      setDraftAvailable(true);setListError('');
     }catch(error){
-      setDraftAvailable(false);setDrafts([]);
+      setDraftAvailable(false);
       setListError(error instanceof Error?error.message:'Persistent drafts unavailable.');
     }
   };
   useEffect(()=>{
     let active=true;
     draftRequest<{drafts:DraftSummary[]}>(new URLSearchParams({entity})).then(data=>{
-      if(active){setDrafts(data.drafts);setDraftAvailable(true);setListError('');}
+      if(active){setDraftAvailable(true);setListError('');}
     }).catch(error=>{
       if(active){setDraftAvailable(false);setListError(error instanceof Error?error.message:'Persistent drafts unavailable.');}
     });
@@ -162,8 +162,8 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
     grid.current?.api.stopEditing(true);
     setCurrent(null);setSavedFingerprint(null);setReturnDetails(null);setReturnedUnsaved(false);pendingKey.current=null;setDescription('');setManualIC(false);setRows(emptyRows(month));setMessage('New unsaved draft.');
   };
-  const loadDraft=async(key:string)=>{
-    if(!draftAvailable||busyRef.current||!window.confirm('Open saved draft? Unsaved worksheet changes will be discarded.'))return;
+  const loadDraft=async(key:string,automatic=false)=>{
+    if(!draftAvailable||busyRef.current||(!automatic&&!window.confirm('Open saved draft? Unsaved worksheet changes will be discarded.')))return;
     if(!startBusy())return;
     try{
       grid.current?.api.stopEditing(true);
@@ -180,6 +180,7 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
     }catch(error){setMessage(error instanceof Error?error.message:'Unable to load draft.');}
     finally{finishBusy();}
   };
+  useEffect(()=>{if(initialKey&&draftAvailable&&hydrated&&!autoLoaded.current){autoLoaded.current=true;void loadDraft(initialKey,true);}},[initialKey,draftAvailable,hydrated]);
   const savePersistent=async()=>{
     if(!editable||!draftAvailable||!grid.current||busyRef.current)return;
     grid.current.api.stopEditing();
@@ -316,19 +317,7 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
     try{window.localStorage.removeItem(storageKey);setRows(initial(entity));setMessage('Local worksheet cleared.');}
     catch{setMessage('Could not remove the saved draft.');}
   };
-  return <><div className="panel">
-    <div className="table-header"><div><strong>Saved drafts — {entity}</strong>
-      <p>Open a saved or returned journal. Returned entries need correction and fresh independent review. Drafts do not affect the ledger.</p></div>
-      <button className="btn" disabled={busy} onClick={()=>{void refreshDrafts();}}>Refresh</button></div>
-    {listError&&<p className="warning" role="status">{listError} Local copies remain available.</p>}
-    {draftAvailable&&drafts.length===0&&<p className="muted">No saved drafts for this entity.</p>}
-    {draftAvailable&&drafts.length>0&&<div className="table-scroll"><table className="ledger-table">
-      <thead><tr><th>Batch</th><th>Posting month</th><th>Description</th><th>Status</th><th>Review feedback</th><th>Revision</th><th>Action</th></tr></thead>
-      <tbody>{drafts.map(d=><tr key={d.draft_key}><td>#{d.batch_id}</td><td>{d.posting_month}</td>
-      <td>{d.description||'Untitled draft'}</td><td>{d.returned?(d.needs_correction_save?'Returned for Correction':'Returned — saved for resubmission'):'Saved Draft'}</td><td style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{d.return_details?d.return_details.actor+': '+d.return_details.comment:'—'}</td><td>{d.revision}</td><td><button className="btn" disabled={busy||!hydrated}
-        onClick={()=>{void loadDraft(d.draft_key);}}>{d.returned?'Correct / Open':'Open'}</button></td></tr>)}</tbody>
-    </table></div>}
-    </div>
+  return <>{listError&&<p className="warning" role="status">{listError}</p>}
     <div className="panel journal"><div className="table-header"><div><strong>{current?'Draft #'+current.batch_id+' · revision '+current.revision:'New journal worksheet'} — {entity}</strong>
     <p>{readOnly?'Read-only worksheet or no active accounts.':'Search accounts by code or description. Use arrow keys, Enter or Tab to select. Add rows as needed.'}</p></div>
     <span className="environment">{!hydrated?'LOADING':returnedUnsaved?'RETURNED FOR CORRECTION':savedAndUnchanged?'SAVED DRAFT':current?'UNSAVED CHANGES':'UNSAVED DRAFT'}</span></div>
@@ -344,12 +333,12 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly}:{username:stri
     <div className="totals">{totals.valid?<><span>Debit Total <strong>{currency(totals.debit)}</strong></span>
       <span>Credit Total <strong>{currency(totals.credit)}</strong></span><span className={totals.debit===totals.credit?'balanced':'unbalanced'}>Difference <strong>{currency(totals.debit-totals.credit)}</strong></span></>:<span className="unbalanced">Invalid amount or total exceeds limit.</span>}</div>
     <div className="journal-actions"><button disabled={!editable||rows.length>=1000} className="btn" onClick={add}><CirclePlus size={17}/> Add 25 Rows</button>
-      <button disabled={!editable} className="btn" onClick={newDraft}>New Draft</button>
+      {!initialKey&&<button disabled={!editable} className="btn" onClick={newDraft}>New Draft</button>}
       <button disabled={!editable||!current||returnedUnsaved||!draftAvailable} className="btn danger" onClick={()=>{void discardPersistent();}}><Trash2 size={16}/> Discard Saved Draft</button>
       <button disabled={!editable||!!current||showPartner} className="btn" onClick={saveLocalCopy}>Save Local Copy</button>
       <button disabled={!editable||!!current} className="btn" onClick={clearLocalCopy}>Clear Local Copy</button><span className="grow"/>
-      <button disabled={!editable||!draftAvailable} className="btn" onClick={()=>{void savePersistent();}}><Save size={16}/> Save Draft</button>
-      <button disabled={!editable||!draftAvailable||!savedAndUnchanged} className="btn primary" onClick={()=>{void postPersistent();}}>{busy?'Working…':'Post Journal Entry'}</button></div>
+      <button disabled={!editable||!draftAvailable} className="btn" onClick={()=>{void savePersistent();}}><Save size={16}/> {initialKey?"Save Changes":"Save Draft"}</button>
+      <button disabled={!editable||!draftAvailable||!savedAndUnchanged} className="btn primary" onClick={()=>{void postPersistent();}}>{busy?'Working…':'Request Posting'}</button></div>
     {!readOnly&&!savedAndUnchanged&&<p className="muted">Save the current worksheet as a database draft before posting.</p>}
     {message&&<p className="feedback" role="status">{message}</p>}
     </div></>;

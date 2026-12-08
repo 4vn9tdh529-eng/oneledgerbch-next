@@ -182,6 +182,33 @@ BEGIN
 END $$;
 
 
+CREATE FUNCTION oneledger_import_private.read_batches(p_actor text,p_entity text,p_batch integer,p_offset integer,p_limit integer)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE v_mode text; result jsonb;
+BEGIN
+ SELECT account_mode INTO v_mode FROM oneledger_draft_private.scope(p_actor,p_entity,false);
+ IF p_limit IS NULL OR p_limit NOT BETWEEN 10 AND 100 OR p_limit%10<>0 OR p_offset IS NULL OR p_offset NOT BETWEEN 0 AND 10000000 THEN RAISE EXCEPTION 'Invalid page' USING ERRCODE='22023'; END IF;
+ SELECT COALESCE(jsonb_agg(z.item ORDER BY z.batch_id DESC),'[]'::jsonb) INTO result FROM (
+ SELECT b.batch_id,jsonb_build_object('batch_id',b.batch_id,'filename',b.filename,'entity',b.subsidiary_id,'period',b.posting_month,
+ 'status',b.status,'revision',s.revision,'uploader',b.uploaded_by,'comment','','line_count',b.line_count,
+ 'total_debits',b.total_debits,'total_credits',b.total_credits,'requires_review',s.snapshot->'requires_review','own',b.uploaded_by=p_actor,
+ 'corporate',v_mode='corporate','issue_count',(SELECT COALESCE(sum(greatest(1,jsonb_array_length(g.snapshot->'issues'))),0) FROM oneledger_import_private.groups g WHERE g.batch_id=b.batch_id AND g.status='blocked'),
+ 'group_counts',(SELECT COALESCE(jsonb_object_agg(c.status,c.n),'{}'::jsonb) FROM (SELECT g.status,count(*) n FROM oneledger_import_private.groups g WHERE g.batch_id=b.batch_id GROUP BY g.status)c),
+ 'total_batches',count(*) OVER()) || CASE WHEN p_batch IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('groups',
+ (SELECT COALESCE(jsonb_agg(jsonb_build_object('group_no',g.group_no,'transaction_id',g.transaction_id,'status',g.status,'revision',g.revision,
+ 'reviewer',g.reviewer,'comment',g.last_comment,'issues',g.snapshot->'issues','requires_review',g.snapshot->'requires_review',
+ 'rows',(SELECT COALESCE(jsonb_agg(CASE WHEN v_mode='corporate' THEN x ELSE x-'corporate_code'-'mapping_revision' END ORDER BY (x->>'source_line')::integer),'[]'::jsonb) FROM jsonb_array_elements(g.snapshot->'rows') x),
+ 'history',(SELECT COALESCE(jsonb_agg(jsonb_build_object('action',e.action,'actor',e.actor,'at',e.occurred_at,'comment',e.comment) ORDER BY e.revision),'[]'::jsonb) FROM oneledger_import_private.events e WHERE e.batch_id=g.batch_id AND e.group_no=g.group_no)
+ ) ORDER BY g.group_no),'[]'::jsonb) FROM oneledger_import_private.groups g WHERE g.batch_id=b.batch_id),
+ 'history',(SELECT COALESCE(jsonb_agg(jsonb_build_object('action',e.action,'actor',e.actor,'at',e.occurred_at,'comment',e.comment) ORDER BY e.revision),'[]'::jsonb) FROM oneledger_import_private.events e WHERE e.batch_id=b.batch_id AND e.group_no=0)) END AS item
+ FROM public.import_batches b JOIN oneledger_import_private.stages s USING(batch_id)
+ WHERE b.subsidiary_id=p_entity AND (b.uploaded_by=p_actor OR v_mode='corporate')
+ AND (p_batch IS NULL OR b.batch_id=p_batch) ORDER BY b.batch_id DESC LIMIT p_limit OFFSET CASE WHEN p_batch IS NULL THEN p_offset ELSE 0 END) z;
+ RETURN result;
+END $$;
+
+REVOKE ALL ON FUNCTION oneledger_import_private.read_batches(text,text,integer,integer,integer) FROM PUBLIC,anon,authenticated,service_role,oneledger_api,oneledger_fastapi;
+GRANT EXECUTE ON FUNCTION oneledger_import_private.read_batches(text,text,integer,integer,integer) TO oneledger_api;
 REVOKE ALL ON FUNCTION oneledger_draft_private.search_journals(text,text,integer,text,text,text,text,boolean,integer,integer),oneledger_draft_private.journal_lookup(text,text,text,integer) FROM PUBLIC,anon,authenticated,service_role,oneledger_api,oneledger_fastapi;
 GRANT EXECUTE ON FUNCTION oneledger_draft_private.search_journals(text,text,integer,text,text,text,text,boolean,integer,integer),oneledger_draft_private.journal_lookup(text,text,text,integer) TO oneledger_api;
 COMMIT;

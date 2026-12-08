@@ -530,10 +530,10 @@ def import_operation(fn,*args):
 @app.get('/api/v1/accounting/import-batches')
 def import_batches(response:Response,entity:Annotated[str,Query(pattern=DRAFT_ENTITY)],
  batch:Annotated[int | None,Query(ge=1,le=2147483647)]=None,
- offset:Annotated[int,Query(ge=0,le=10000000)]=0,identity=Depends(current_identity)):
+ offset:Annotated[int,Query(ge=0,le=10000000)]=0,limit:Annotated[int,Query(ge=10,le=100)]=100,identity=Depends(current_identity)):
     import_gate(identity,entity)
     response.headers['Cache-Control']='no-store'
-    return {'batches':import_operation(import_workflow.read,identity['username'],entity,batch,offset)}
+    return {'batches':import_operation(import_workflow.read,identity['username'],entity,batch,offset,limit)}
 
 @app.post('/api/v1/accounting/import-batches')
 def import_action(payload:ImportAction,response:Response,identity=Depends(current_identity)):
