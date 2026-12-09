@@ -1,5 +1,9 @@
 # OneLedger project status
 
+## Beta 1 Phase 10 source candidate — 2026-12-08
+- Third increment adds independently reviewed group elimination journals, reciprocal movement suggestions, manual noncash adjustment and reversal workflows, and before/after approved adjustment group worksheets with exports and drill-down. Corrects prior TypeScript reconciliation route typing. See PHASE10_PLAN.md for precise supported scope and test gates. Group reporting remains provisional: no ownership schedule, acquisition/NCI data, automatic internal cash-flow adjustments or certification. No live SQL or intentional deployment performed. Git integration may trigger preview builds; previous preview errors did not replace Alpha 2.
+- Await combined local verification of the second and third increments; no new test passes claimed. Fresh live backup required before any live migration.
+
 ## Beta 1 combined-reporting rehearsal — 2026-12-08
 - User supplied Codex results at 18f5799: separate worktree, reconstructed seed backup restored (183,024 rows, 14 sequences), all 612 source controls matched. All 102 backend tests passed, TypeScript/build/Chrome passed, 703 cells and 13 XLSX exports reconciled. Median SQL 254 ms aggregate, 186 ms detail; Safari remote automation blocked. No live migration/deployment. This is a reported local reconstruction, not a fresh verified backup of live Supabase.
 - New candidate: read-only reciprocal balance reconciliation with source evidence and exceptions. No automatic confirmed matches, elimination entries, or final consolidated reports yet. See Phase 10 plan. Isolated verification pending.

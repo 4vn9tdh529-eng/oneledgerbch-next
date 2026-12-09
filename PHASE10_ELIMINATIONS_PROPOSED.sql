@@ -27,6 +27,7 @@ CREATE TABLE oneledger_draft_private.elimination_journals (
 CREATE UNIQUE INDEX elimination_receivable_once ON oneledger_draft_private.elimination_journals(receivable_id) WHERE status IN ('pending','approved');
 CREATE UNIQUE INDEX elimination_payable_once ON oneledger_draft_private.elimination_journals(payable_id) WHERE status IN ('pending','approved');
 CREATE UNIQUE INDEX elimination_reversal_once ON oneledger_draft_private.elimination_journals(original_id) WHERE status IN ('pending','approved');
+CREATE UNIQUE INDEX elimination_manual_reference_once ON oneledger_draft_private.elimination_journals(period,lower(btrim(reference))) WHERE kind='manual' AND status IN ('pending','approved');
 CREATE INDEX elimination_period_status ON oneledger_draft_private.elimination_journals(period,status);
 ALTER TABLE oneledger_draft_private.elimination_journals ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON oneledger_draft_private.elimination_journals FROM PUBLIC,anon,authenticated,service_role,oneledger_api,oneledger_fastapi;
@@ -46,6 +47,15 @@ BEGIN
  END IF;
 END $$;
 
+CREATE FUNCTION oneledger_draft_private.elimination_source_eligible(p_record integer)
+RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $$
+ SELECT EXISTS(SELECT 1 FROM public.transactions t WHERE t.record_id=p_record AND (
+  (t.batch_origin='journal' AND EXISTS(SELECT 1 FROM oneledger_draft_private.drafts d JOIN public.journal_batches b ON b.batch_id=d.batch_id
+    WHERE d.batch_id=t.batch_number AND d.entity_id=t.subsidiary_id AND b.status='posted' AND b.deleted_at IS NULL))
+  OR (t.batch_origin='import' AND EXISTS(SELECT 1 FROM oneledger_import_private.groups g JOIN public.import_batches b USING(batch_id)
+    WHERE g.batch_id=t.batch_number AND b.subsidiary_id=t.subsidiary_id AND g.transaction_id=t.transaction_id AND g.status='posted'))));
+$$;
+
 -- Validate two exact reciprocal *movements* in the same posted month, not merely equal balances.
 CREATE FUNCTION oneledger_draft_private.elimination_match_lines(p_period text,p_receivable integer,p_payable integer)
 RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog AS $$
@@ -60,6 +70,7 @@ BEGIN
  OR a.posting_month IS DISTINCT FROM p_period OR b.posting_month IS DISTINCT FROM p_period
  OR a.batch_origin IS NULL OR a.batch_origin NOT IN ('journal','import') OR b.batch_origin IS NULL OR b.batch_origin NOT IN ('journal','import')
  OR a.batch_number IS NULL OR b.batch_number IS NULL
+ OR NOT oneledger_draft_private.elimination_source_eligible(a.record_id) OR NOT oneledger_draft_private.elimination_source_eligible(b.record_id)
  OR a.debit_amount IS NULL OR a.credit_amount IS NULL OR b.debit_amount IS NULL OR b.credit_amount IS NULL
  OR a.debit_amount::text IN ('NaN','Infinity','-Infinity') OR a.credit_amount::text IN ('NaN','Infinity','-Infinity')
  OR b.debit_amount::text IN ('NaN','Infinity','-Infinity') OR b.credit_amount::text IN ('NaN','Infinity','-Infinity')
@@ -140,7 +151,7 @@ BEGIN
   IF jsonb_array_length(p_payload->'source_ids') NOT BETWEEN 1 AND 100 THEN RAISE EXCEPTION 'Reference 1 to 100 source records' USING ERRCODE='22023'; END IF;
   SELECT array_agg(value::integer ORDER BY value::integer) INTO ids FROM jsonb_array_elements_text(p_payload->'source_ids');
   SELECT count(DISTINCT t.record_id) INTO n FROM public.transactions t WHERE t.record_id=ANY(ids)
-   AND t.subsidiary_id ~ '^(992580|5090(0[1-9]|[1-4][0-9]|50))$' AND t.posting_month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$' AND t.posting_month<=p_period;
+   AND t.subsidiary_id ~ '^(992580|5090(0[1-9]|[1-4][0-9]|50))$' AND t.posting_month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$' AND t.posting_month<=p_period AND oneledger_draft_private.elimination_source_eligible(t.record_id);
   IF n<>cardinality(ids) THEN RAISE EXCEPTION 'Missing, duplicate or out-of-period source record' USING ERRCODE='22023'; END IF;
   lines:=oneledger_draft_private.elimination_manual_lines(p_payload->'lines');
  ELSIF p_kind='reversal' THEN
@@ -201,6 +212,7 @@ BEGIN
  AND t.debit_amount>=0 AND t.credit_amount>=0 AND (t.debit_amount>0)<>(t.credit_amount>0)
  AND (t.debit_amount-t.credit_amount)<>0 AND (t.debit_amount-t.credit_amount)=round(t.debit_amount-t.credit_amount,2)
  AND abs(t.debit_amount-t.credit_amount)<=999999999999.99
+ AND oneledger_draft_private.elimination_source_eligible(t.record_id)
  AND NOT EXISTS(SELECT 1 FROM oneledger_draft_private.elimination_journals e WHERE e.status IN ('pending','approved') AND (e.receivable_id=t.record_id OR e.payable_id=t.record_id))
  ), possible AS (
  SELECT a.record_id receivable_id,b.record_id payable_id,a.subsidiary_id creditor,b.subsidiary_id debtor,a.transaction_id reference,a.net::text movement,
@@ -212,7 +224,7 @@ BEGIN
  SELECT jsonb_build_object('period',p_period,'locked',EXISTS(SELECT 1 FROM public.period_locks WHERE posting_month=p_period),
  'total',(SELECT count(*) FROM oneledger_draft_private.elimination_journals WHERE period=p_period),
  'pending',(SELECT count(*) FROM oneledger_draft_private.elimination_journals WHERE period=p_period AND status='pending'),
- 'entries',COALESCE((SELECT jsonb_agg(to_jsonb(j) ORDER BY submitted_at DESC,id) FROM selected j),'[]'::jsonb),
+ 'entries',COALESCE((SELECT jsonb_agg(to_jsonb(j)||jsonb_build_object('sources',COALESCE((SELECT jsonb_agg(jsonb_build_object('record_id',t.record_id,'entity',t.subsidiary_id,'transaction_id',t.transaction_id,'account',t.account_code,'period',t.posting_month,'partner',t.phase5_counterparty,'debit',t.debit_amount::text,'credit',t.credit_amount::text,'batch_origin',t.batch_origin,'batch_number',t.batch_number) ORDER BY t.record_id) FROM public.transactions t WHERE t.record_id=ANY(j.source_ids)),'[]'::jsonb)) ORDER BY submitted_at DESC,id) FROM selected j),'[]'::jsonb),
  'suggestions',COALESCE((SELECT jsonb_agg(to_jsonb(q) ORDER BY receivable_id,payable_id) FROM (SELECT * FROM suggestions LIMIT 100) q),'[]'::jsonb),
  'suggestions_truncated',(SELECT count(*)>100 FROM suggestions))
  INTO result;
@@ -299,6 +311,6 @@ BEGIN
  INTO result FROM quality q;
  RETURN result;
 END $$;
-REVOKE ALL ON FUNCTION oneledger_draft_private.elimination_writer(text,text),oneledger_draft_private.elimination_match_lines(text,integer,integer),oneledger_draft_private.elimination_manual_lines(jsonb),oneledger_draft_private.adjusted_rows(),oneledger_draft_private.elimination_submit(text,uuid,text,text,text,text,jsonb),oneledger_draft_private.elimination_decide(text,uuid,text,text),oneledger_draft_private.elimination_workspace(text,text,integer,integer),oneledger_draft_private.adjusted_financial_data(text,text,text),oneledger_draft_private.adjusted_financial_detail(text,text,text,text,text,text,text,integer,integer) FROM PUBLIC,anon,authenticated,service_role,oneledger_api,oneledger_fastapi;
+REVOKE ALL ON FUNCTION oneledger_draft_private.elimination_source_eligible(integer),oneledger_draft_private.elimination_writer(text,text),oneledger_draft_private.elimination_match_lines(text,integer,integer),oneledger_draft_private.elimination_manual_lines(jsonb),oneledger_draft_private.adjusted_rows(),oneledger_draft_private.elimination_submit(text,uuid,text,text,text,text,jsonb),oneledger_draft_private.elimination_decide(text,uuid,text,text),oneledger_draft_private.elimination_workspace(text,text,integer,integer),oneledger_draft_private.adjusted_financial_data(text,text,text),oneledger_draft_private.adjusted_financial_detail(text,text,text,text,text,text,text,integer,integer) FROM PUBLIC,anon,authenticated,service_role,oneledger_api,oneledger_fastapi;
 GRANT EXECUTE ON FUNCTION oneledger_draft_private.elimination_submit(text,uuid,text,text,text,text,jsonb),oneledger_draft_private.elimination_decide(text,uuid,text,text),oneledger_draft_private.elimination_workspace(text,text,integer,integer),oneledger_draft_private.adjusted_financial_data(text,text,text),oneledger_draft_private.adjusted_financial_detail(text,text,text,text,text,text,text,integer,integer) TO oneledger_api;
 COMMIT;
