@@ -14,6 +14,9 @@ LIABILITIES=('current_liabilities','noncurrent_liabilities','other_liabilities')
 def enabled():
     return os.getenv('ONELEDGER_FINANCIAL_STATEMENTS')=='1'
 
+def combined_enabled():
+    return os.getenv('ONELEDGER_COMBINED_REPORTING')=='1'
+
 def month_num(s):
     if not isinstance(s,str) or not re.fullmatch(r'[0-9]{4}-(0[1-9]|1[0-2])',s) or s[:4]=='0000':
         raise ValueError('Enter a valid month')
@@ -72,7 +75,9 @@ def report(actor,entity,kind,mode,end,compare=None):
     main,other=validate(kind,mode,end,compare)
     with db() as c:
         c.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
-        data=c.execute('SELECT oneledger_draft_private.financial_data(%s,%s,%s) AS result',(actor,entity,max(end,compare or end))).fetchone()['result']
+        query=('SELECT oneledger_draft_private.combined_financial_data(%s,%s,%s) AS result' if entity=='509000' else
+               'SELECT oneledger_draft_private.financial_data(%s,%s,%s) AS result')
+        data=c.execute(query,(actor,entity,max(end,compare or end))).fetchone()['result']
     return build(data,kind,mode,main,other)
 
 def detail(actor,entity,start,end,section,account,side,offset,limit):
@@ -80,7 +85,9 @@ def detail(actor,entity,start,end,section,account,side,offset,limit):
     if start>end: raise ValueError('Invalid drill-down dates')
     with db() as c:
         c.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
-        return c.execute('SELECT oneledger_draft_private.financial_detail(%s,%s,%s,%s,%s,%s,%s,%s,%s) AS result',
+        query=('SELECT oneledger_draft_private.combined_financial_detail(%s,%s,%s,%s,%s,%s,%s,%s,%s) AS result' if entity=='509000' else
+               'SELECT oneledger_draft_private.financial_detail(%s,%s,%s,%s,%s,%s,%s,%s,%s) AS result')
+        return c.execute(query,
           (actor,entity,start,end,section,account,side,offset,limit)).fetchone()['result']
 
 def build(data,kind,mode,main,other=None):
@@ -90,6 +97,12 @@ def build(data,kind,mode,main,other=None):
     out={'entity':data['entity'],'entity_name':data['entity_name'],'mode':data['mode'],'kind':kind,'period_mode':mode,
         'title':TITLES[kind],'start':start,'end':end,'comparison_end':other[1] if other else None,
         'columns':[],'rows':[],'warnings':warnings,'complete':True,'blocked':False}
+    if data['entity']=='509000':
+        out['title']='Combined '+TITLES[kind]+' (before eliminations)'
+        out['complete']=False
+        warnings.append('Combined posted history for Corporate HQ and 50 operating subsidiaries, before eliminations. Not consolidated financial statements: ownership, investment, noncontrolling interests and intercompany eliminations are not applied.')
+        if quality.get('intercompany_rows',0):
+            warnings.append(f"{quality['intercompany_rows']} intercompany-related ledger lines through the reporting end remain included; no automatic offset or elimination has been made.")
     if quality['errors'] or quality['unknown_accounts']:
         out['blocked']=True;out['complete']=False
         warnings.append('Statements withheld: invalid ledger rows or missing historical account classification. Correct the underlying records.')

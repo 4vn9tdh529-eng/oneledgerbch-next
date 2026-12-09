@@ -624,6 +624,59 @@ def import_correction(payload:ImportCorrection,response:Response,identity=Depend
 
 from . import financial_statements, statement_xlsx
 
+STATEMENT_ENTITY=r'^(?:992580|509000|5090(?:0[1-9]|[1-4][0-9]|50))
+    if not access_for_identity(identity,entity):
+        raise HTTPException(status_code=403,detail='Entity not accessible')
+    if not financial_statements.enabled():
+        raise HTTPException(status_code=503,detail='Financial statements are not enabled')
+    if entity=='509000' and not financial_statements.combined_enabled():
+        raise HTTPException(status_code=503,detail='Combined reporting is not enabled')
+
+def statement_operation(fn,*args):
+    try:
+        return fn(*args)
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from None
+    except psycopg.Error as exc:
+        if exc.sqlstate=='42501':
+            raise HTTPException(status_code=403,detail='Entity not accessible') from None
+        if exc.sqlstate=='22023':
+            raise HTTPException(status_code=422,detail='Invalid statement selection') from None
+        logger.error('Financial statement operation failed (%s)',type(exc).__name__)
+    except (InvalidConfiguration,RuntimeError) as exc:
+        logger.error('Financial statement operation failed (%s)',type(exc).__name__)
+    raise HTTPException(status_code=503,detail='Financial statements unavailable')
+
+@app.get('/api/v1/accounting/financial-statements')
+def financial_report(response:Response,entity:Annotated[str,Query(pattern=STATEMENT_ENTITY)],
+ kind:Literal['income','balance','trailing','cashflow','equity'],
+ mode:Literal['monthly','quarterly','ytd','annual','asof','trailing'],
+ end:Annotated[str,Query(pattern=r'^[0-9]{4}-(0[1-9]|1[0-2])$')],
+ compare:Annotated[str|None,Query(pattern=r'^[0-9]{4}-(0[1-9]|1[0-2])$')]=None,
+ export:Literal['json','xlsx']='json',identity=Depends(current_identity)):
+    statement_gate(identity,entity)
+    response.headers['Cache-Control']='no-store'
+    data=statement_operation(financial_statements.report,identity['username'],entity,kind,mode,end,compare)
+    if export=='xlsx':
+        if data['blocked']:
+            raise HTTPException(status_code=422,detail='Statement withheld; resolve ledger integrity issues')
+        content=statement_xlsx.workbook(data)
+        return Response(content=content,media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            headers={'Cache-Control':'no-store','Content-Disposition':f'attachment; filename="OneLedger-{entity}-{kind}-{end}.xlsx"'})
+    return data
+
+@app.get('/api/v1/accounting/financial-statement-detail')
+def financial_statement_detail(response:Response,entity:Annotated[str,Query(pattern=STATEMENT_ENTITY)],
+ start:Annotated[str,Query(pattern=r'^[0-9]{4}-(0[1-9]|1[0-2])$')],
+ end:Annotated[str,Query(pattern=r'^[0-9]{4}-(0[1-9]|1[0-2])$')],
+ section:Annotated[str,Query(max_length=40)],account:Annotated[str,Query(max_length=136)],
+ side:Literal['net','debit','credit']='net',offset:Annotated[int,Query(ge=0,le=10000000)]=0,
+ limit:Annotated[int,Query(ge=1,le=100)]=10,identity=Depends(current_identity)):
+    statement_gate(identity,entity)
+    response.headers['Cache-Control']='no-store'
+    return statement_operation(financial_statements.detail,identity['username'],entity,start,end,section,account,side,offset,limit)
+
+
 def statement_gate(identity,entity):
     if not access_for_identity(identity,entity):
         raise HTTPException(status_code=403,detail='Entity not accessible')

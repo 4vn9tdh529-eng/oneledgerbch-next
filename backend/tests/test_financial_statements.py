@@ -103,8 +103,32 @@ class FinancialStatementTests(unittest.TestCase):
         with patch.object(main,'get_identity',return_value={'username':'test','role':'viewer','entities':['509024']}),patch.object(f,'enabled',return_value=True),patch.object(f,'report') as report:
             self.assertEqual(asyncio.run(request(path,query=q,authenticated=False))[0],401)
             self.assertEqual(asyncio.run(request(path,query=q))[0],403)
-            self.assertEqual(asyncio.run(request(path,query=q.replace(b'509004',b'509000')))[0],422)
+            self.assertEqual(asyncio.run(request(path,query=q.replace(b'509004',b'509000')))[0],403)
             report.assert_not_called()
         with patch.object(main,'get_identity',return_value={'username':'test','role':'viewer','entities':['509004']}),patch.object(f,'enabled',return_value=True),patch.object(f,'report',return_value={'rows':[]}) as report:
             self.assertEqual(asyncio.run(request(path,query=q)),(200,{'rows':[]}))
             report.assert_called_once_with('test','509004','income','monthly','2026-01',None)
+
+    def test_combined_pre_elimination_warning_and_blocking(self):
+        data=fixture()
+        data['entity']='509000'
+        data['quality']['intercompany_rows']=2
+        report=statement('income','monthly',data=data)
+        self.assertFalse(report['complete'])
+        self.assertFalse(report['blocked'])
+        self.assertIn('before eliminations',report['title'])
+        self.assertTrue(any('2 intercompany-related' in w for w in report['warnings']))
+        self.assertEqual(line(report,'Net income (posted movement)')['values'],['455.00'])
+        data['period_balances'].extend([{'entity_id':'509001','period':'2026-01','net':'0.01'},{'entity_id':'509002','period':'2026-01','net':'-0.01'}])
+        self.assertTrue(statement('balance','asof',data=data)['blocked'])
+
+    def test_combined_feature_gate(self):
+        path='/api/v1/accounting/financial-statements'
+        q=b'entity=509000&kind=income&mode=monthly&end=2026-01'
+        identity={'username':'test','role':'viewer','entities':['992580']}
+        with patch.object(main,'get_identity',return_value=identity),patch.object(f,'enabled',return_value=True),patch.object(f,'combined_enabled',return_value=False),patch.object(f,'report') as report:
+            self.assertEqual(asyncio.run(request(path,query=q))[0],503)
+            report.assert_not_called()
+        with patch.object(main,'get_identity',return_value=identity),patch.object(f,'enabled',return_value=True),patch.object(f,'combined_enabled',return_value=True),patch.object(f,'report',return_value={'rows':[]}) as report:
+            self.assertEqual(asyncio.run(request(path,query=q)),(200,{'rows':[]}))
+            report.assert_called_once_with('test','509000','income','monthly','2026-01',None)

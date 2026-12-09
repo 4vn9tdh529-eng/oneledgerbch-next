@@ -1,5 +1,10 @@
 # OneLedger project status
 
+## Beta 1 candidate — 2026-12-08
+- User reports Alpha 2 deployed and working. Read-only live database checks confirmed the synthetic 2025 import: 38,917 posted lines, 15,809 balanced source transactions, 612 posted batches, 51 posting entities, zero intercompany seed lines and $1,202,230,464.63 per side; database approximately 120 MiB. 2026 deferred. Full statement-by-statement reconciliation pending.
+- Beta branch preserves Alpha 2. Manual journal browser-only Save Local Copy and Clear Local Copy removed; prior copies can be recovered with explicit consent and are removed only after confirmed database save. Persistent save/post controls unchanged.
+- Phase 10 first increment provides feature-gated combined reporting before eliminations, not completed consolidation. See PHASE10_PLAN.md. Candidate source only; local regression, backup/restore, SQL and browser verification pending. No live changes authorized.
+
 ## Alpha 2 combined final implementation — 2026-12-08
 - Preserved the 92-test rehearsal fixes and integrated `9c406dc` locally. The combined universal batch numbering and Phase 9 rehearsal passed 100 backend tests with zero skips, TypeScript, production build and desktop Chrome. Local UAT was backed up and restarted with all 568 existing records preserved. See [Universal batch numbering](UNIVERSAL_BATCH_NUMBERS_PLAN.md) and [Phase 9](PHASE9_PLAN.md) for detailed verification and the Safari limitation. Alpha 2 is ready for user UAT.
 
