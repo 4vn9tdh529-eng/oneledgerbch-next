@@ -677,3 +677,19 @@ def financial_statement_detail(response:Response,entity:Annotated[str,Query(patt
     statement_gate(identity,entity)
     response.headers['Cache-Control']='no-store'
     return statement_operation(financial_statements.detail,identity['username'],entity,start,end,section,account,side,offset,limit)
+
+# Corporate reconciliation has an independent rollout flag. No write endpoint.
+from . import intercompany_reconciliation
+
+@app.get('/api/v1/accounting/intercompany-reconciliation')
+def intercompany_report(response:Response,
+ end:Annotated[str,Query(pattern=r'^[0-9]{4}-(0[1-9]|1[0-2])$')],
+ pair:Annotated[str|None,Query(max_length=13)]=None,
+ offset:Annotated[int,Query(ge=0,le=10000000)]=0,
+ limit:Annotated[int,Query(ge=1,le=100)]=25,
+ identity=Depends(current_identity)):
+    statement_gate(identity,'509000')
+    if not intercompany_reconciliation.enabled():
+        raise HTTPException(status_code=503,detail='Intercompany reconciliation is not enabled')
+    response.headers['Cache-Control']='no-store'
+    return statement_operation(intercompany_reconciliation.report,identity['username'],end,pair,offset,limit)

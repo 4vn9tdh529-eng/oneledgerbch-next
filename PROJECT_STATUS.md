@@ -1,5 +1,9 @@
 # OneLedger project status
 
+## Beta 1 combined-reporting rehearsal — 2026-12-08
+- User supplied Codex results at 18f5799: separate worktree, reconstructed seed backup restored (183,024 rows, 14 sequences), all 612 source controls matched. All 102 backend tests passed, TypeScript/build/Chrome passed, 703 cells and 13 XLSX exports reconciled. Median SQL 254 ms aggregate, 186 ms detail; Safari remote automation blocked. No live migration/deployment. This is a reported local reconstruction, not a fresh verified backup of live Supabase.
+- New candidate: read-only reciprocal balance reconciliation with source evidence and exceptions. No automatic confirmed matches, elimination entries, or final consolidated reports yet. See Phase 10 plan. Isolated verification pending.
+
 ## Beta 1 candidate — 2026-12-08
 - User reports Alpha 2 deployed and working. Read-only live database checks confirmed the synthetic 2025 import: 38,917 posted lines, 15,809 balanced source transactions, 612 posted batches, 51 posting entities, zero intercompany seed lines and $1,202,230,464.63 per side; database approximately 120 MiB. 2026 deferred. Full statement-by-statement reconciliation pending.
 - Beta branch preserves Alpha 2. Manual journal browser-only Save Local Copy and Clear Local Copy removed; prior copies can be recovered with explicit consent and are removed only after confirmed database save. Persistent save/post controls unchanged.
