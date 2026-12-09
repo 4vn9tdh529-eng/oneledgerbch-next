@@ -67,7 +67,7 @@ export default function JournalClient({username,catalog,initialEntity,initialKey
     <div className="warning"><strong>Draft workflow.</strong> Account selection uses approved reference data. Save the draft before posting, and save again after editing. Post directly here; transactions requiring review are held outside the ledger.</div>
     <div className="panel"><label htmlFor="journal-entity"><strong>Posting entity</strong></label>{' '}
       <select id="journal-entity" value={selected?.entity_id ?? ''} disabled={!!initialKey||catalog.entities.length<=1}
-        onChange={e=>{if(!catalog.can_edit || !selected || window.confirm('Switch entity? Unsaved worksheet changes will be discarded. Saved drafts and local copies are retained.'))setEntity(e.target.value);}}>
+        onChange={e=>{if(!catalog.can_edit || !selected || window.confirm('Switch entity? Unsaved worksheet changes will be discarded. Database drafts are retained.'))setEntity(e.target.value);}}>
         <option value="">Select authorized entity</option>
         {catalog.entities.map(e=><option key={e.entity_id} value={e.entity_id}>{e.entity_id} — {e.name}</option>)}
       </select>
@@ -86,6 +86,9 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly,initialKey}:{us
   const [message,setMessage] = useState('');
   const [hydrated,setHydrated] = useState(false);
   const autoLoaded=useRef(false);
+  // Legacy browser copies are read-only recovery sources, never a second save system.
+  const legacyCopy=useRef<string|null>(null);
+  const legacyOffered=useRef(false);
   const [draftAvailable,setDraftAvailable] = useState(false);
   const [listError,setListError] = useState('');
   const [busy,setBusy] = useState(false);
@@ -120,16 +123,24 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly,initialKey}:{us
   const savedAndUnchanged = !returnedUnsaved && !!current && savedFingerprint!==null && savedFingerprint===fingerprint(month,description,rows,manualIC);
   useEffect(()=>{
     if (readOnly||initialKey) {setRows(initial(entity));setHydrated(true);return;}
+    if(legacyOffered.current){setHydrated(true);return;}
+    legacyOffered.current=true;
     try{
       const raw = window.localStorage.getItem(storageKey);
       if(raw){
         const saved:unknown=JSON.parse(raw);
         if(validDraft(saved,entity)){
-          setRows(saved);
-          setMessage('Entity-specific local draft restored. Verify current account selections before saving.');
-        }else setMessage('Stored draft is incompatible; it has not been loaded or modified.');
+          if(window.confirm('An older browser-only worksheet was found. Recover it into this unsaved worksheet? Use Save Draft to store it in the database.')){
+            legacyCopy.current=raw;
+            const populated=journalLines(saved);
+            const periods=[...new Set(populated.map(row=>row.date.slice(0,7)))];
+            if(periods.length===1 && /^[0-9]{4}-(0[1-9]|1[0-2])$/.test(periods[0]) && !periods[0].startsWith('0000'))setMonth(periods[0]);
+            setRows(saved);
+            setMessage('Older worksheet recovered. Verify posting month, dates and accounts, then Save Draft to the database.');
+          }
+        }else setMessage('An older browser worksheet is incompatible and has been left untouched.');
       }
-    }catch{setMessage('Local draft storage is unavailable.');}
+    }catch{/* Browser storage is optional; database drafts remain available. */}
     setHydrated(true);
   },[storageKey,entity,readOnly,initialKey]);
   const refreshDrafts = async()=>{
@@ -158,8 +169,9 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly,initialKey}:{us
   const finishBusy=()=>{busyRef.current=false;setBusy(false);};
   const emptyRows=(postingMonth:string)=>initial(entity).map(row=>({...row,date:postingMonth+'-01'}));
   const newDraft=()=>{
-    if(!editable||!window.confirm('Start a new worksheet? Unsaved changes will be discarded; saved drafts and local copies will remain.'))return;
+    if(!editable||!window.confirm('Start a new worksheet? Unsaved changes will be discarded; database drafts will remain.'))return;
     grid.current?.api.stopEditing(true);
+    legacyCopy.current=null;
     setCurrent(null);setSavedFingerprint(null);setReturnDetails(null);setReturnedUnsaved(false);pendingKey.current=null;setDescription('');setManualIC(false);setRows(emptyRows(month));setMessage('New unsaved draft.');
   };
   const loadDraft=async(key:string,automatic=false)=>{
@@ -173,6 +185,7 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly,initialKey}:{us
       const restored:Line[]=item.lines.map((line,i)=>({...line,id:i+1,subsidiary:entity}));
       const padded=[...restored,...Array.from({length:Math.max(0,25-restored.length)},(_,i)=>({...blank(restored.length+i+1,entity),date:item.posting_month+'-01'}))];
       if(!validDraft(padded,entity))throw new Error('Saved draft has an unsupported worksheet format.');
+      legacyCopy.current=null;
       setMonth(item.posting_month);setDescription(item.description);setManualIC(!!item.manual_intercompany||(!item.line_partner_mode&&!!item.counterparty));setRows(padded);
       setReturnDetails(item.returned?item.return_details??null:null);setReturnedUnsaved(!!item.needs_correction_save);
       setCurrent({draft_key:item.draft_key,batch_id:item.batch_id,revision:item.revision});setSavedFingerprint(item.needs_correction_save||!item.line_partner_mode?null:fingerprint(item.posting_month,item.description,padded,!!item.manual_intercompany));pendingKey.current=item.draft_key;
@@ -206,6 +219,12 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly,initialKey}:{us
       const saved=await draftRequest<SaveResult>(new URLSearchParams({action:'save'}),
         {draft_key:key,entity,expected_revision:current?.revision??0,posting_month:month,description,lines,manual_intercompany:manualIC,line_partner_mode:true});
       setCurrent(saved);setRows(all);setSavedFingerprint(fingerprint(month,description,all,manualIC));setReturnedUnsaved(false);
+      // Remove a recovered legacy copy only after the server confirms persistence;
+      // leave a different or inaccessible copy untouched.
+      if(legacyCopy.current!==null){
+        try{if(window.localStorage.getItem(storageKey)===legacyCopy.current)window.localStorage.removeItem(storageKey);}catch{/* Database save has already succeeded. */}
+        legacyCopy.current=null;
+      }
       setMessage('Draft #'+saved.batch_id+' saved to database · revision '+saved.revision+' · Ready to request posting.');
       await refreshDrafts();
     }catch(error){setMessage((error instanceof Error?error.message:'Save failed.')+' Check saved drafts before retrying an uncertain save.');await refreshDrafts();}
@@ -293,30 +312,6 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly,initialKey}:{us
       return [...old,...Array.from({length:Math.min(25,1000-max)},(_,i)=>({...blank(max+i+1,entity),date:month+'-01'}))];
     });
   };
-  const saveLocalCopy=()=>{
-    if(!editable||!grid.current)return;
-    grid.current.api.stopEditing();
-    const all:Line[]=[];
-    grid.current.api.forEachNode(node=>{if(node.data)all.push({...node.data});});
-    if(!validDraft(all,entity)){setMessage('Worksheet data is invalid.');return;}
-    let debit=0,credit=0,used=0;
-    for(const [index,row] of all.entries()){
-      if(!row.account&&!row.notes.trim()&&row.debit===''&&row.credit==='')continue;
-      if(!names.has(row.account)){setMessage('Line '+(index+1)+': choose an available account.');return;}
-      const d=minor(row.debit),c=minor(row.credit);
-      if(d===null||c===null||(d>0)===(c>0)){setMessage('Line '+(index+1)+': enter exactly one positive debit or credit with up to two decimal places.');return;}
-      debit+=d;credit+=c;used++;
-      if(debit>MAX_MINOR||credit>MAX_MINOR){setMessage('Journal totals exceed the supported amount.');return;}
-    }
-    if(used<2||debit!==credit){setMessage('Enter at least two balanced lines before saving this local draft.');return;}
-    try{window.localStorage.setItem(storageKey,JSON.stringify(all));setRows(all);setMessage('Draft saved in this browser only — NOT posted or saved to Supabase.');}
-    catch{setMessage('Could not save locally: browser storage is unavailable.');}
-  };
-  const clearLocalCopy=()=>{
-    if(!editable||!window.confirm('Clear this entity’s local worksheet and saved draft?'))return;
-    try{window.localStorage.removeItem(storageKey);setRows(initial(entity));setMessage('Local worksheet cleared.');}
-    catch{setMessage('Could not remove the saved draft.');}
-  };
   return <>{listError&&<p className="warning" role="status">{listError}</p>}
     <div className="panel journal"><div className="table-header"><div><strong>{current?'Draft #'+current.batch_id+' · revision '+current.revision:'New journal worksheet'} — {entity}</strong>
     <p>{readOnly?'Read-only worksheet or no active accounts.':'Search accounts by code or description. Use arrow keys, Enter or Tab to select. Add rows as needed.'}</p></div>
@@ -335,8 +330,7 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly,initialKey}:{us
     <div className="journal-actions"><button disabled={!editable||rows.length>=1000} className="btn" onClick={add}><CirclePlus size={17}/> Add 25 Rows</button>
       {!initialKey&&<button disabled={!editable} className="btn" onClick={newDraft}>New Draft</button>}
       <button disabled={!editable||!current||returnedUnsaved||!draftAvailable} className="btn danger" onClick={()=>{void discardPersistent();}}><Trash2 size={16}/> Discard Saved Draft</button>
-      <button disabled={!editable||!!current||showPartner} className="btn" onClick={saveLocalCopy}>Save Local Copy</button>
-      <button disabled={!editable||!!current} className="btn" onClick={clearLocalCopy}>Clear Local Copy</button><span className="grow"/>
+      <span className="grow"/>
       <button disabled={!editable||!draftAvailable} className="btn" onClick={()=>{void savePersistent();}}><Save size={16}/> {initialKey?"Save Changes":"Save Draft"}</button>
       <button disabled={!editable||!draftAvailable||!savedAndUnchanged} className="btn primary" onClick={()=>{void postPersistent();}}>{busy?'Working…':'Request Posting'}</button></div>
     {!readOnly&&!savedAndUnchanged&&<p className="muted">Save the current worksheet as a database draft before posting.</p>}
