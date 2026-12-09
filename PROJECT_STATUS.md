@@ -1,5 +1,8 @@
 # OneLedger project status
 
+## Beta 1 Phase 11 source candidate — 2026-12-08
+- Built on verified Phase 10 lineage correction c4bb1ab. Role-aware dashboard and navigation, scoped statement entity selector, stale-report protection, exact batch/account links, legacy demo route retirement, Review Center tabs, compact layout and reduced redundant count polling. No accounting schema changes. See PHASE11_PLAN.md for test gates. Local verification pending; no new pass count claimed. No live changes or deliberate deployment. Phase 10 reporting limitations retained.
+
 ## Beta 1 Phase 10 local verification — 2026-12-08
 - Verified reconciliation, elimination approval and adjusted group reporting on PostgreSQL 17 restores of the previous Beta database. Corrected exact-source lineage validation and added a regression. All 108 backend tests passed with zero failures or skips, along with TypeScript, the production build and desktop Chrome. All 38,917 original synthetic ledger rows were preserved. The [Phase 10 rehearsal](PHASE10_PLAN.md#consolidated-local-rehearsal-on-december-8-2026) records the backup, workbook and rollback results and the Safari limitation.
 

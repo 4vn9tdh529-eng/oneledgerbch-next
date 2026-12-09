@@ -1,2 +1,2 @@
 import {redirect} from 'next/navigation';
-export default function LegacyStatement(){redirect('/financial-manager/financial-statements');}
+export default async function LegacyStatement({searchParams}:{searchParams:Promise<{entity?:string;period?:string;end?:string}>}){const q=await searchParams;const next=new URLSearchParams({kind:'balance'});if(typeof q.entity==='string')next.set('entity',q.entity);const end=q.end??q.period;if(typeof end==='string')next.set('end',end);redirect('/financial-manager/financial-statements?'+next.toString());}

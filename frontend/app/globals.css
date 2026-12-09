@@ -10,3 +10,17 @@
 .accounting-sort{border:0;background:none;padding:0;color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit}
 .accounting-sort:hover{text-decoration:underline}
 .accounting-tiers{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+
+/* Phase 11 workspace refinement: stable desktop layout and usable compact navigation. */
+.sidebar nav{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden}
+.sidebar-bottom,.brand,.nav-caption{flex-shrink:0}
+.workspace-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px;padding:5px;background:#e8eef4;border:1px solid var(--border);border-radius:7px}
+.workspace-tabs a{font-size:13px;font-weight:650;padding:10px 13px;border-radius:5px;color:#46637d}
+.workspace-tabs a.selected{background:white;color:#234e76;box-shadow:0 1px 3px #14263a15}
+.workspace-tabs a:hover{background:#f5f8fb}
+.nav-item:focus-visible,.workspace-tabs a:focus-visible,.btn:focus-visible,.amount-link:focus-visible,.feature-card:focus-visible{outline:2px solid #3b91dc;outline-offset:3px}
+.heading-line .journal-actions{padding:0;flex-wrap:wrap}
+.journal-actions{flex-wrap:wrap}
+.accounting-controls select{max-width:100%}
+@media(max-width:960px){.sidebar nav{padding:0 5px}.sidebar .subnav{padding-left:0}.sidebar .nav-item{padding:11px 5px}.sidebar .nav-item[aria-label]{position:relative}.sidebar .sidebar-bottom{flex-direction:column}.sidebar .sidebar-bottom form{margin:0}.page-container{padding:24px 20px}.topbar{padding:0 16px}}
+@media(max-width:620px){.page-container{padding:16px 12px 44px}.topbar{padding:0 10px}.topbar>div{gap:5px}.environment{font-size:9px;padding:5px}.heading-line{align-items:flex-start;flex-wrap:wrap}.workspace-tabs a{flex:1 1 auto}.accounting-controls label{min-width:0;max-width:100%}.table-header{align-items:flex-start;flex-wrap:wrap}}
