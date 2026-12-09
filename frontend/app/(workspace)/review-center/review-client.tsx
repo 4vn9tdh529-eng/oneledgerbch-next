@@ -74,8 +74,10 @@ export default function ReviewClient({entities,canEdit}:{entities:Entity[];canEd
    {journal&&<div className="panel"><h2>Batch #{journal.batch_id} · {journal.status==='rejected'?'Returned for Correction':journal.status}</h2>
    <p>{journal.reverses_batch_id?'Reverses batch #'+journal.reverses_batch_id+' · ':''}Entity {journal.entity} · period {journal.period} · created by {journal.creator} · reviewer {journal.reviewer||'—'}</p>
    {journal.review_reason&&<p className="warning">Review reason: {reason(journal.review_reason)}. {journal.status==='pending_review'&&!['intercompany','returned_for_correction'].includes(journal.review_reason)?'Return invalid entries with a correction comment; they cannot be approved as submitted.':''}</p>}
-   <table className="ledger-table"><thead><tr><th>Account</th><th>Partner</th><th>Debit</th><th>Credit</th><th>Date</th><th>Notes</th></tr></thead>
+   <div className="table-scroll" role="region" aria-label="Journal lines" tabIndex={0}>
+    <table className="ledger-table"><thead><tr><th>Account</th><th>Partner</th><th>Debit</th><th>Credit</th><th>Date</th><th>Notes</th></tr></thead>
     <tbody>{journal.lines.map((l,i)=><tr key={i}><td>{l.account}</td><td>{l.partner_entity??'—'}</td><td>{l.debit}</td><td>{l.credit}</td><td>{l.date}</td><td>{l.notes}</td></tr>)}</tbody></table>
+   </div>
    {canEdit&&<div className="journal-actions">
     {journal.own&&journal.status==='draft'&&<Link className="btn" href={'/journal-entries/edit?'+new URLSearchParams({entity:journal.entity,batch:String(journal.batch_id),kind:'journal'})}>Edit saved draft</Link>}
     {journal.can_identify_partner&&<><label>Verified counterparty ID <input value={counterparty} maxLength={6} disabled={busy} onChange={e=>setCounterparty(e.target.value)}/></label><button className="btn" disabled={busy||!counterparty.trim()||!comment.trim()} onClick={()=>{void act('identify_partner');}}>Verify Partner</button></>}
@@ -90,7 +92,7 @@ export default function ReviewClient({entities,canEdit}:{entities:Entity[];canEd
    </div>}
    {journal.can_reverse&&canEdit&&<div className="journal-actions"><label>Reversal date <input type="date" value={reversalDate} disabled={busy} onChange={e=>setReversalDate(e.target.value)}/></label>
      <button className="btn" disabled={busy||!reversalDate} onClick={()=>{void reverse();}}>Create Reversal Draft</button></div>}
-   <h3>Review history</h3><table className="ledger-table"><thead><tr><th>Action</th><th>Actor</th><th>Time</th><th>Comment</th></tr></thead>
-    <tbody>{journal.history.map((h,i)=><tr key={i}><td>{h.action==='comment'?'Comment':h.action}</td><td>{h.actor}</td><td>{h.at}</td><td style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{h.comment}</td></tr>)}</tbody></table>
+   <h3>Review history</h3><div className="table-scroll" role="region" aria-label="Review history" tabIndex={0}><table className="ledger-table"><thead><tr><th>Action</th><th>Actor</th><th>Time</th><th>Comment</th></tr></thead>
+    <tbody>{journal.history.map((h,i)=><tr key={i}><td>{h.action==='comment'?'Comment':h.action}</td><td>{h.actor}</td><td>{h.at}</td><td style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{h.comment}</td></tr>)}</tbody></table></div>
    </div>}{message&&<p className="feedback" role="status">{message}</p>}</>;
 }

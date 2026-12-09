@@ -1,5 +1,8 @@
 # OneLedger project status
 
+## Beta 1 local release candidate — 2026-12-08
+- Phase 11 local acceptance passed on the isolated Beta 1 worktree following compact navigation and Review Center accessibility corrections. All 108 backend tests passed with zero failures or skips. TypeScript, production build and desktop Chrome passed. Reconciled 26 statement workbooks and verified all 38,917 original seed rows. See [Phase 11 acceptance](PHASE11_PLAN.md#beta-1-acceptance-rehearsal) for exact coverage, measurements and limitations. The local candidate awaits release approval.
+
 ## Beta 1 Phase 11 source candidate — 2026-12-08
 - Built on verified Phase 10 lineage correction c4bb1ab. Role-aware dashboard and navigation, scoped statement entity selector, stale-report protection, exact batch/account links, legacy demo route retirement, Review Center tabs, compact layout and reduced redundant count polling. No accounting schema changes. See PHASE11_PLAN.md for test gates. Local verification pending; no new pass count claimed. No live changes or deliberate deployment. Phase 10 reporting limitations retained.
 
