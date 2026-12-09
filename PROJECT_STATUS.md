@@ -1,5 +1,8 @@
 # OneLedger project status
 
+## Beta 1 functional dashboard source candidate — 2026-12-08
+- Builds on dc1fb8b and its verified Phase 11 accessibility fixes. Live scoped YTD figures, monthly chart, report links, actual recent activity, action center and corporate close indicators. Read-only API reuses existing financial statement data and gates; no new migration. Default latest available posted month; current reads and provisional reporting disclosed. Local verification pending. No live changes or intentional deployment. See PHASE11_PLAN.md.
+
 ## Beta 1 local release candidate — 2026-12-08
 - Phase 11 local acceptance passed on the isolated Beta 1 worktree following compact navigation and Review Center accessibility corrections. All 108 backend tests passed with zero failures or skips. TypeScript, production build and desktop Chrome passed. Reconciled 26 statement workbooks and verified all 38,917 original seed rows. See [Phase 11 acceptance](PHASE11_PLAN.md#beta-1-acceptance-rehearsal) for exact coverage, measurements and limitations. The local candidate awaits release approval.
 

@@ -730,3 +730,15 @@ def elimination_decide(payload:eliminations.Decision,response:Response,identity=
     elimination_gate(identity,True)
     response.headers['Cache-Control']='no-store'
     return statement_operation(eliminations.decide,identity['username'],payload)
+
+# Read-only homepage summary; same scope and accounting data as financial statements.
+from . import dashboard
+
+@app.get('/api/v1/accounting/dashboard')
+def accounting_dashboard(response:Response,entity:Annotated[str,Query(pattern=STATEMENT_ENTITY)],
+ end:Annotated[str|None,Query(pattern=r'^[0-9]{4}-(0[1-9]|1[0-2])$')]=None,
+ basis:Literal['combined','adjusted']='combined',identity=Depends(current_identity)):
+    statement_gate(identity,entity)
+    adjusted_gate(entity,basis)
+    response.headers['Cache-Control']='no-store'
+    return statement_operation(dashboard.report,identity['username'],entity,end,basis)

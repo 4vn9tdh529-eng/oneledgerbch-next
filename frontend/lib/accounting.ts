@@ -51,6 +51,9 @@ type AccountingPath = '/api/v1/accounting/journal-catalog'
   | '/api/v1/accounting/subsidiaries'
   | '/api/v1/accounting/corporate-accounts'
   | `/api/v1/accounting/ledger-report?${string}`
+  | `/api/v1/accounting/dashboard?${string}`
+  | `/api/v1/accounting/journal-search?${string}`
+  | '/api/v1/accounting/journal-workflow/count'
   | `/api/v1/accounting/import-source?${string}`
   | `/api/v1/accounting/financial-statement-detail?${string}`
   | `/api/v1/accounting/intercompany-reconciliation?${string}`

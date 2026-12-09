@@ -16,9 +16,9 @@ const empty:Filters={batch:'',entity:'',creator:'',period:'',status:'',transacti
 const statusLabels:Record<string,string>={draft:'Saved Draft',rejected:'Returned',partial:'Partially Posted',pending_review:'Pending Review',posted:'Posted',approved:'Approved',blocked:'Blocked',dismissed:'Dismissed'};
 const label=(s:string)=>statusLabels[s]??s.replaceAll('_',' ');
 const editUrl=(b:Batch)=>'/journal-entries/edit?'+new URLSearchParams({entity:b.entity,batch:String(b.batch_id),kind:b.kind});
-export default function JournalSearch({catalog,actor,edit,initialBatch,initialEntity,initialKind,saved=false}:{catalog:JournalCatalog;actor:string;edit:boolean;initialBatch?:number;initialEntity?:string;initialKind?:'journal'|'import';saved?:boolean}){
+export default function JournalSearch({catalog,actor,edit,initialBatch,initialEntity,initialKind,initialPeriod,initialStatus,initialCreator,saved=false}:{catalog:JournalCatalog;actor:string;edit:boolean;initialBatch?:number;initialEntity?:string;initialKind?:'journal'|'import';initialPeriod?:string;initialStatus?:string;initialCreator?:string;saved?:boolean}){
  const router=useRouter();
- const [filters,setFilters]=useState<Filters>({...empty,batch:initialBatch?String(initialBatch):'',entity:initialEntity??(catalog.entities.length===1?catalog.entities[0].entity_id:'')});
+ const [filters,setFilters]=useState<Filters>({...empty,period:initialPeriod??'',status:initialStatus??'',creator:initialCreator??'',batch:initialBatch?String(initialBatch):'',entity:initialEntity??(catalog.entities.length===1?catalog.entities[0].entity_id:'')});
  const [applied,setApplied]=useState(filters);
  const [page,setPage]=useState(0);const [size,setSize]=useState(10);
  const [batches,setBatches]=useState<Batch[]>([]);const [total,setTotal]=useState(0);
