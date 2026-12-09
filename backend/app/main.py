@@ -623,6 +623,7 @@ def import_correction(payload:ImportCorrection,response:Response,identity=Depend
         raise HTTPException(status_code=403,detail='Import correction not accessible') from None
 
 from . import financial_statements, statement_xlsx, eliminations
+from uuid import UUID
 
 STATEMENT_ENTITY=r'^(?:992580|509000|5090(?:0[1-9]|[1-4][0-9]|50))$'
 
@@ -713,10 +714,10 @@ def elimination_gate(identity,write=False):
 
 @app.get('/api/v1/accounting/eliminations')
 def elimination_workspace(response:Response,period:Annotated[str,Query(pattern=r'^[0-9]{4}-(0[1-9]|1[0-2])$')],
- offset:Annotated[int,Query(ge=0,le=10000000)]=0,limit:Annotated[int,Query(ge=1,le=100)]=25,identity=Depends(current_identity)):
+ offset:Annotated[int,Query(ge=0,le=10000000)]=0,limit:Annotated[int,Query(ge=1,le=100)]=25,entry_id:UUID|None=None,identity=Depends(current_identity)):
     elimination_gate(identity)
     response.headers['Cache-Control']='no-store'
-    return statement_operation(eliminations.workspace,identity['username'],period,offset,limit)
+    return statement_operation(eliminations.workspace,identity['username'],period,offset,limit,entry_id)
 
 @app.post('/api/v1/accounting/eliminations')
 def elimination_submit(payload:eliminations.Proposal,response:Response,identity=Depends(current_identity)):

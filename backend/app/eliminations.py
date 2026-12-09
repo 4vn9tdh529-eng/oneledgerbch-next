@@ -58,11 +58,11 @@ class Decision(BaseModel):
         if not self.note.strip() or '\x00' in self.note:raise ValueError('Decision note required')
         return self
 
-def workspace(actor,period,offset=0,limit=25):
+def workspace(actor,period,offset=0,limit=25,entry_id=None):
     month_num(period)
     with db() as c:
         c.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
-        return c.execute('SELECT oneledger_draft_private.elimination_workspace(%s,%s,%s,%s) AS result',(actor,period,offset,limit)).fetchone()['result']
+        return c.execute('SELECT oneledger_draft_private.elimination_workspace(%s,%s,%s,%s,%s) AS result',(actor,period,offset,limit,entry_id)).fetchone()['result']
 
 def submit(actor,p):
     data=p.model_dump(mode='json',exclude={'id','period','kind','reference','rationale'},exclude_none=True)

@@ -80,6 +80,7 @@ BEGIN
  n:=a.debit_amount-a.credit_amount;
  IF n=0 OR n<>round(n,2) OR abs(n)>999999999999.99 OR n<>b.credit_amount-b.debit_amount
  THEN RAISE EXCEPTION 'Source movements do not agree exactly' USING ERRCODE='22023'; END IF;
+ PERFORM 1 FROM public.corporate_accounts c WHERE c.account_code IN ('10600','20600') ORDER BY c.account_code FOR SHARE;
  SELECT jsonb_agg(jsonb_build_object('code',c.account_code,'name',c.account_name,
   'section',CASE WHEN c.account_code='10600' THEN 'current_assets' ELSE 'current_liabilities' END,
   'debit',(CASE WHEN c.account_code='10600' THEN greatest(-n,0) ELSE greatest(n,0) END)::text,
@@ -177,6 +178,7 @@ BEGIN
  PERFORM oneledger_draft_private.scope(p_actor,'992580',true);
  IF p_id IS NULL OR p_decision IS NULL OR p_decision NOT IN ('approved','rejected') OR p_note IS NULL OR length(btrim(p_note)) NOT BETWEEN 1 AND 2000
  THEN RAISE EXCEPTION 'Invalid review decision' USING ERRCODE='22023'; END IF;
+ LOCK TABLE public.period_locks IN SHARE MODE;
  PERFORM pg_advisory_xact_lock(509010);
  SELECT * INTO j FROM oneledger_draft_private.elimination_journals WHERE id=p_id FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'Proposal unavailable' USING ERRCODE='22023'; END IF;
@@ -196,7 +198,7 @@ BEGIN
  RETURN to_jsonb(j);
 END $$;
 
-CREATE FUNCTION oneledger_draft_private.elimination_workspace(p_actor text,p_period text,p_offset integer,p_limit integer)
+CREATE FUNCTION oneledger_draft_private.elimination_workspace(p_actor text,p_period text,p_offset integer,p_limit integer,p_id uuid DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE result jsonb;
 BEGIN
@@ -220,10 +222,10 @@ BEGIN
  FROM candidates a JOIN candidates b ON a.subsidiary_id=b.phase5_counterparty AND b.subsidiary_id=a.phase5_counterparty AND a.transaction_id=b.transaction_id AND a.net=-b.net
  WHERE a.account_code='10600' AND b.account_code='20600'
  ), suggestions AS (SELECT * FROM possible WHERE a_matches=1 AND b_matches=1 ORDER BY receivable_id,payable_id LIMIT 101),
- selected AS (SELECT * FROM oneledger_draft_private.elimination_journals WHERE period=p_period ORDER BY submitted_at DESC,id LIMIT p_limit OFFSET p_offset)
+ selected AS (SELECT * FROM oneledger_draft_private.elimination_journals WHERE period=p_period AND (p_id IS NULL OR id=p_id) ORDER BY submitted_at DESC,id LIMIT p_limit OFFSET p_offset)
  SELECT jsonb_build_object('period',p_period,'locked',EXISTS(SELECT 1 FROM public.period_locks WHERE posting_month=p_period),
- 'total',(SELECT count(*) FROM oneledger_draft_private.elimination_journals WHERE period=p_period),
- 'pending',(SELECT count(*) FROM oneledger_draft_private.elimination_journals WHERE period=p_period AND status='pending'),
+ 'total',(SELECT count(*) FROM oneledger_draft_private.elimination_journals WHERE period=p_period AND (p_id IS NULL OR id=p_id)),
+ 'pending',(SELECT count(*) FROM oneledger_draft_private.elimination_journals WHERE period=p_period AND (p_id IS NULL OR id=p_id) AND status='pending'),
  'entries',COALESCE((SELECT jsonb_agg(to_jsonb(j)||jsonb_build_object('sources',COALESCE((SELECT jsonb_agg(jsonb_build_object('record_id',t.record_id,'entity',t.subsidiary_id,'transaction_id',t.transaction_id,'account',t.account_code,'period',t.posting_month,'partner',t.phase5_counterparty,'debit',t.debit_amount::text,'credit',t.credit_amount::text,'batch_origin',t.batch_origin,'batch_number',t.batch_number) ORDER BY t.record_id) FROM public.transactions t WHERE t.record_id=ANY(j.source_ids)),'[]'::jsonb)) ORDER BY submitted_at DESC,id) FROM selected j),'[]'::jsonb),
  'suggestions',COALESCE((SELECT jsonb_agg(to_jsonb(q) ORDER BY receivable_id,payable_id) FROM (SELECT * FROM suggestions LIMIT 100) q),'[]'::jsonb),
  'suggestions_truncated',(SELECT count(*)>100 FROM suggestions))
@@ -311,6 +313,49 @@ BEGIN
  INTO result FROM quality q;
  RETURN result;
 END $$;
-REVOKE ALL ON FUNCTION oneledger_draft_private.elimination_source_eligible(integer),oneledger_draft_private.elimination_writer(text,text),oneledger_draft_private.elimination_match_lines(text,integer,integer),oneledger_draft_private.elimination_manual_lines(jsonb),oneledger_draft_private.adjusted_rows(),oneledger_draft_private.elimination_submit(text,uuid,text,text,text,text,jsonb),oneledger_draft_private.elimination_decide(text,uuid,text,text),oneledger_draft_private.elimination_workspace(text,text,integer,integer),oneledger_draft_private.adjusted_financial_data(text,text,text),oneledger_draft_private.adjusted_financial_detail(text,text,text,text,text,text,text,integer,integer) FROM PUBLIC,anon,authenticated,service_role,oneledger_api,oneledger_fastapi;
-GRANT EXECUTE ON FUNCTION oneledger_draft_private.elimination_submit(text,uuid,text,text,text,text,jsonb),oneledger_draft_private.elimination_decide(text,uuid,text,text),oneledger_draft_private.elimination_workspace(text,text,integer,integer),oneledger_draft_private.adjusted_financial_data(text,text,text),oneledger_draft_private.adjusted_financial_detail(text,text,text,text,text,text,text,integer,integer) TO oneledger_api;
+-- Extend the original read-only report without replacing its verified function.
+CREATE FUNCTION oneledger_draft_private.adjustment_reconciliation(p_actor text,p_end text,p_pair text,p_offset integer,p_limit integer)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE base jsonb; result jsonb;
+BEGIN
+ base:=oneledger_draft_private.intercompany_reconciliation(p_actor,p_end,p_pair,p_offset,p_limit);
+ IF (base->>'integrity_errors')::integer>0 THEN RETURN base; END IF;
+ WITH matches AS MATERIALIZED (
+  SELECT e.id,e.period,e.status,e.receivable_id,e.payable_id,
+    a.subsidiary_id||':'||b.subsidiary_id pair_key,a.debit_amount-a.credit_amount movement,
+    EXISTS(SELECT 1 FROM oneledger_draft_private.elimination_journals v WHERE v.original_id=e.id AND v.status='approved' AND v.period<=p_end) reversed
+  FROM oneledger_draft_private.elimination_journals e JOIN public.transactions a ON a.record_id=e.receivable_id
+  JOIN public.transactions b ON b.record_id=e.payable_id
+  WHERE e.kind='match' AND e.status IN ('pending','approved') AND e.period<=p_end
+ ), sums AS (
+  SELECT pair_key,count(*) FILTER(WHERE status='approved' AND NOT reversed) approved_matches,
+   count(*) FILTER(WHERE status='pending') pending_matches,
+   COALESCE(sum(movement) FILTER(WHERE status='approved' AND NOT reversed),0) eliminated
+  FROM matches GROUP BY pair_key
+ ), pairs AS (
+  SELECT p.value||jsonb_build_object(
+    'approved_matches',COALESCE(s.approved_matches,0),'pending_matches',COALESCE(s.pending_matches,0),
+    'eliminated',COALESCE(s.eliminated,0)::text,
+    'remaining_receivable',((p.value->>'receivable')::numeric-COALESCE(s.eliminated,0))::text,
+    'remaining_payable',((p.value->>'payable')::numeric-COALESCE(s.eliminated,0))::text,
+    'unmatched_lines',greatest(0,(p.value->>'receivable_lines')::bigint+(p.value->>'payable_lines')::bigint-2*COALESCE(s.approved_matches,0))
+   ) value,p.ord FROM jsonb_array_elements(base->'pairs') WITH ORDINALITY p(value,ord)
+   LEFT JOIN sums s ON s.pair_key=p.value->>'pair_key'
+ ), evidence AS (
+  SELECT e.value||jsonb_build_object('match_status',CASE WHEN m.id IS NULL THEN 'unmatched' WHEN m.reversed THEN 'reversed' ELSE m.status END,
+    'elimination_id',m.id,'elimination_period',m.period) value,e.ord
+  FROM jsonb_array_elements(base->'rows') WITH ORDINALITY e(value,ord)
+  LEFT JOIN matches m ON (e.value->>'record_id')::integer IN (m.receivable_id,m.payable_id)
+ )
+ SELECT base||jsonb_build_object('adjustments_enabled',true,
+  'pairs',COALESCE((SELECT jsonb_agg(value ORDER BY ord) FROM pairs),'[]'::jsonb),
+  'rows',COALESCE((SELECT jsonb_agg(value ORDER BY ord) FROM evidence),'[]'::jsonb),
+  'approved_matches',(SELECT count(*) FROM matches WHERE status='approved' AND NOT reversed),
+  'pending_matches',(SELECT count(*) FROM matches WHERE status='pending'),
+  'unmatched_lines',greatest(0,(base->>'related_rows')::bigint-2*(SELECT count(*) FROM matches WHERE status='approved' AND NOT reversed)))
+ INTO result;
+ RETURN result;
+END $$;
+REVOKE ALL ON FUNCTION oneledger_draft_private.adjustment_reconciliation(text,text,text,integer,integer),oneledger_draft_private.elimination_source_eligible(integer),oneledger_draft_private.elimination_writer(text,text),oneledger_draft_private.elimination_match_lines(text,integer,integer),oneledger_draft_private.elimination_manual_lines(jsonb),oneledger_draft_private.adjusted_rows(),oneledger_draft_private.elimination_submit(text,uuid,text,text,text,text,jsonb),oneledger_draft_private.elimination_decide(text,uuid,text,text),oneledger_draft_private.elimination_workspace(text,text,integer,integer,uuid),oneledger_draft_private.adjusted_financial_data(text,text,text),oneledger_draft_private.adjusted_financial_detail(text,text,text,text,text,text,text,integer,integer) FROM PUBLIC,anon,authenticated,service_role,oneledger_api,oneledger_fastapi;
+GRANT EXECUTE ON FUNCTION oneledger_draft_private.adjustment_reconciliation(text,text,text,integer,integer),oneledger_draft_private.elimination_submit(text,uuid,text,text,text,text,jsonb),oneledger_draft_private.elimination_decide(text,uuid,text,text),oneledger_draft_private.elimination_workspace(text,text,integer,integer,uuid),oneledger_draft_private.adjusted_financial_data(text,text,text),oneledger_draft_private.adjusted_financial_detail(text,text,text,text,text,text,text,integer,integer) TO oneledger_api;
 COMMIT;

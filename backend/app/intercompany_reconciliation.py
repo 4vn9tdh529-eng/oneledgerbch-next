@@ -3,6 +3,7 @@ import os
 import re
 from .accounts import db
 from .financial_statements import month_num
+from .eliminations import enabled as adjustments_enabled
 
 ENTITY=r'(?:992580|5090(?:0[1-9]|[1-4][0-9]|50))'
 PAIR=re.compile(rf'(?:exceptions|{ENTITY}:{ENTITY})')
@@ -21,5 +22,7 @@ def report(actor,end,pair=None,offset=0,limit=25):
     validate(end,pair,offset,limit)
     with db() as c:
         c.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
-        return c.execute('SELECT oneledger_draft_private.intercompany_reconciliation(%s,%s,%s,%s,%s) AS result',
+        query=('SELECT oneledger_draft_private.adjustment_reconciliation(%s,%s,%s,%s,%s) AS result' if adjustments_enabled() else
+               'SELECT oneledger_draft_private.intercompany_reconciliation(%s,%s,%s,%s,%s) AS result')
+        return c.execute(query,
                          (actor,end,pair,offset,limit)).fetchone()['result']
