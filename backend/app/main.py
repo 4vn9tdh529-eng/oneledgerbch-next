@@ -27,7 +27,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title='OneLedger API', version='1.0.0-alpha.2', docs_url=None, redoc_url=None, lifespan=lifespan)
+app = FastAPI(title='OneLedger API', version='1.0.0', docs_url=None, redoc_url=None, lifespan=lifespan)
 
 class LoginRequest(BaseModel):
     username: str = Field(min_length=1, max_length=100)
@@ -39,7 +39,7 @@ def health():
 
 @app.get('/api/v1/status')
 def status():
-    return {'version':'1.0.0-alpha.2','auth_configured':config_ready(),'posting_enabled':False}
+    return {'version':'1.0.0','auth_configured':config_ready(),'posting_enabled':False}
 
 @app.post('/api/v1/auth/login')
 def login(payload:LoginRequest, request:Request):
