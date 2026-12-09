@@ -54,6 +54,7 @@ type AccountingPath = '/api/v1/accounting/journal-catalog'
   | `/api/v1/accounting/import-source?${string}`
   | `/api/v1/accounting/financial-statement-detail?${string}`
   | `/api/v1/accounting/intercompany-reconciliation?${string}`
+  | `/api/v1/accounting/eliminations?${string}`
   | `/api/v1/admin/erp-mappings/${number}`;
 
 export async function readAccounting<T>(path: AccountingPath): Promise<T | null> {

@@ -71,21 +71,23 @@ def percent(current,previous):
         ctx.prec=max(40,len(str(abs(current)))+len(str(abs(previous)))+10)
         return str((Decimal(current-previous)*100/Decimal(abs(previous))).quantize(Decimal('0.01'),rounding=ROUND_HALF_UP))
 
-def report(actor,entity,kind,mode,end,compare=None):
+def report(actor,entity,kind,mode,end,compare=None,basis='combined'):
     main,other=validate(kind,mode,end,compare)
     with db() as c:
         c.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
-        query=('SELECT oneledger_draft_private.combined_financial_data(%s,%s,%s) AS result' if entity=='509000' else
+        query=('SELECT oneledger_draft_private.adjusted_financial_data(%s,%s,%s) AS result' if entity=='509000' and basis=='adjusted' else
+               'SELECT oneledger_draft_private.combined_financial_data(%s,%s,%s) AS result' if entity=='509000' else
                'SELECT oneledger_draft_private.financial_data(%s,%s,%s) AS result')
         data=c.execute(query,(actor,entity,max(end,compare or end))).fetchone()['result']
     return build(data,kind,mode,main,other)
 
-def detail(actor,entity,start,end,section,account,side,offset,limit):
+def detail(actor,entity,start,end,section,account,side,offset,limit,basis='combined'):
     month_num(start);month_num(end)
     if start>end: raise ValueError('Invalid drill-down dates')
     with db() as c:
         c.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
-        query=('SELECT oneledger_draft_private.combined_financial_detail(%s,%s,%s,%s,%s,%s,%s,%s,%s) AS result' if entity=='509000' else
+        query=('SELECT oneledger_draft_private.adjusted_financial_detail(%s,%s,%s,%s,%s,%s,%s,%s,%s) AS result' if entity=='509000' and basis=='adjusted' else
+               'SELECT oneledger_draft_private.combined_financial_detail(%s,%s,%s,%s,%s,%s,%s,%s,%s) AS result' if entity=='509000' else
                'SELECT oneledger_draft_private.financial_detail(%s,%s,%s,%s,%s,%s,%s,%s,%s) AS result')
         return c.execute(query,
           (actor,entity,start,end,section,account,side,offset,limit)).fetchone()['result']
@@ -98,11 +100,18 @@ def build(data,kind,mode,main,other=None):
         'title':TITLES[kind],'start':start,'end':end,'comparison_end':other[1] if other else None,
         'columns':[],'rows':[],'warnings':warnings,'complete':True,'blocked':False}
     if data['entity']=='509000':
-        out['title']='Combined '+TITLES[kind]+' (before eliminations)'
+        adjusted=data.get('basis')=='adjusted'
+        out['basis']='adjusted' if adjusted else 'combined'
         out['complete']=False
-        warnings.append('Combined posted history for Corporate HQ and 50 operating subsidiaries, before eliminations. Not consolidated financial statements: ownership, investment, noncontrolling interests and intercompany eliminations are not applied.')
-        if quality.get('intercompany_rows',0):
-            warnings.append(f"{quality['intercompany_rows']} intercompany-related ledger lines through the reporting end remain included; no automatic offset or elimination has been made.")
+        if adjusted:
+            out['title']='Consolidation worksheet — '+TITLES[kind]+' (after approved adjustments)'
+            warnings.append('Provisional group worksheet: only independently approved elimination journals through the reporting period are included. Ownership, acquisition-date investment/equity, noncontrolling interests, unrealized profits and internal cash flow classification require supporting evidence and review; no automatic completion is asserted.')
+            warnings.append(f"{quality.get('adjustment_rows',0)} approved adjustment lines included. {quality.get('intercompany_rows',0)} original related ledger lines retained for lineage; reconcile outstanding transactions separately.")
+        else:
+            out['title']='Combined '+TITLES[kind]+' (before eliminations)'
+            warnings.append('Combined posted history for Corporate HQ and 50 operating subsidiaries, before eliminations. Not consolidated financial statements: ownership, investment, noncontrolling interests and intercompany eliminations are not applied.')
+            if quality.get('intercompany_rows',0):
+                warnings.append(f"{quality['intercompany_rows']} intercompany-related ledger lines through the reporting end remain included; no automatic offset or elimination has been made.")
     if quality['errors'] or quality['unknown_accounts']:
         out['blocked']=True;out['complete']=False
         warnings.append('Statements withheld: invalid ledger rows or missing historical account classification. Correct the underlying records.')

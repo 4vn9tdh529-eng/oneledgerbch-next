@@ -622,7 +622,7 @@ def import_correction(payload:ImportCorrection,response:Response,identity=Depend
     except PermissionError:
         raise HTTPException(status_code=403,detail='Import correction not accessible') from None
 
-from . import financial_statements, statement_xlsx
+from . import financial_statements, statement_xlsx, eliminations
 
 STATEMENT_ENTITY=r'^(?:992580|509000|5090(?:0[1-9]|[1-4][0-9]|50))$'
 
@@ -644,6 +644,10 @@ def statement_operation(fn,*args):
             raise HTTPException(status_code=403,detail='Entity not accessible') from None
         if exc.sqlstate=='22023':
             raise HTTPException(status_code=422,detail='Invalid statement selection') from None
+        if exc.sqlstate in ('OL409','23505'):
+            raise HTTPException(status_code=409,detail='Conflicting adjustment; refresh before retrying') from None
+        if exc.sqlstate=='OL423':
+            raise HTTPException(status_code=423,detail='Accounting period locked') from None
         logger.error('Financial statement operation failed (%s)',type(exc).__name__)
     except (InvalidConfiguration,RuntimeError) as exc:
         logger.error('Financial statement operation failed (%s)',type(exc).__name__)
@@ -655,10 +659,11 @@ def financial_report(response:Response,entity:Annotated[str,Query(pattern=STATEM
  mode:Literal['monthly','quarterly','ytd','annual','asof','trailing'],
  end:Annotated[str,Query(pattern=r'^[0-9]{4}-(0[1-9]|1[0-2])$')],
  compare:Annotated[str|None,Query(pattern=r'^[0-9]{4}-(0[1-9]|1[0-2])$')]=None,
- export:Literal['json','xlsx']='json',identity=Depends(current_identity)):
+ export:Literal['json','xlsx']='json',basis:Literal['combined','adjusted']='combined',identity=Depends(current_identity)):
     statement_gate(identity,entity)
+    adjusted_gate(entity,basis)
     response.headers['Cache-Control']='no-store'
-    data=statement_operation(financial_statements.report,identity['username'],entity,kind,mode,end,compare)
+    data=statement_operation(financial_statements.report,identity['username'],entity,kind,mode,end,compare,*(['adjusted'] if basis=='adjusted' else []))
     if export=='xlsx':
         if data['blocked']:
             raise HTTPException(status_code=422,detail='Statement withheld; resolve ledger integrity issues')
@@ -673,10 +678,11 @@ def financial_statement_detail(response:Response,entity:Annotated[str,Query(patt
  end:Annotated[str,Query(pattern=r'^[0-9]{4}-(0[1-9]|1[0-2])$')],
  section:Annotated[str,Query(max_length=40)],account:Annotated[str,Query(max_length=136)],
  side:Literal['net','debit','credit']='net',offset:Annotated[int,Query(ge=0,le=10000000)]=0,
- limit:Annotated[int,Query(ge=1,le=100)]=10,identity=Depends(current_identity)):
+ limit:Annotated[int,Query(ge=1,le=100)]=10,basis:Literal['combined','adjusted']='combined',identity=Depends(current_identity)):
     statement_gate(identity,entity)
+    adjusted_gate(entity,basis)
     response.headers['Cache-Control']='no-store'
-    return statement_operation(financial_statements.detail,identity['username'],entity,start,end,section,account,side,offset,limit)
+    return statement_operation(financial_statements.detail,identity['username'],entity,start,end,section,account,side,offset,limit,*(['adjusted'] if basis=='adjusted' else []))
 
 # Corporate reconciliation has an independent rollout flag. No write endpoint.
 from . import intercompany_reconciliation
@@ -693,3 +699,33 @@ def intercompany_report(response:Response,
         raise HTTPException(status_code=503,detail='Intercompany reconciliation is not enabled')
     response.headers['Cache-Control']='no-store'
     return statement_operation(intercompany_reconciliation.report,identity['username'],end,pair,offset,limit)
+
+def adjusted_gate(entity,basis):
+    if basis=='adjusted':
+        if entity!='509000':raise HTTPException(status_code=422,detail='Adjustments are group-only')
+        if not eliminations.enabled():raise HTTPException(status_code=503,detail='Eliminations not enabled')
+
+def elimination_gate(identity,write=False):
+    statement_gate(identity,'509000')
+    adjusted_gate('509000','adjusted')
+    if write and (identity.get('role') not in ('admin','accountant') or not access_for_identity(identity,'992580',write=True)):
+        raise HTTPException(status_code=403,detail='Corporate accountant required')
+
+@app.get('/api/v1/accounting/eliminations')
+def elimination_workspace(response:Response,period:Annotated[str,Query(pattern=r'^[0-9]{4}-(0[1-9]|1[0-2])$')],
+ offset:Annotated[int,Query(ge=0,le=10000000)]=0,limit:Annotated[int,Query(ge=1,le=100)]=25,identity=Depends(current_identity)):
+    elimination_gate(identity)
+    response.headers['Cache-Control']='no-store'
+    return statement_operation(eliminations.workspace,identity['username'],period,offset,limit)
+
+@app.post('/api/v1/accounting/eliminations')
+def elimination_submit(payload:eliminations.Proposal,response:Response,identity=Depends(current_identity)):
+    elimination_gate(identity,True)
+    response.headers['Cache-Control']='no-store'
+    return statement_operation(eliminations.submit,identity['username'],payload)
+
+@app.post('/api/v1/accounting/eliminations/decision')
+def elimination_decide(payload:eliminations.Decision,response:Response,identity=Depends(current_identity)):
+    elimination_gate(identity,True)
+    response.headers['Cache-Control']='no-store'
+    return statement_operation(eliminations.decide,identity['username'],payload)

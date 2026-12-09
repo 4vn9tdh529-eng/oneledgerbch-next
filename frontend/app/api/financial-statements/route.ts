@@ -3,7 +3,7 @@ import {NextResponse} from 'next/server';
 const reply=(data:unknown,status=200)=>NextResponse.json(data,{status,headers:{'Cache-Control':'no-store'}});
 export async function GET(request:Request){
  const q=new URL(request.url).searchParams;
- const keys=['entity','kind','mode','end','compare','export'];
+ const keys=['entity','kind','mode','end','compare','export','basis'];
  if(Array.from(q.keys()).some(k=>!keys.includes(k)||q.getAll(k).length!==1))return reply({error:'Invalid report filters'},400);
  const token=(await cookies()).get('oneledger_session')?.value,api=process.env.ONELEDGER_API_URL?.replace(/\/$/,'');
  if(!token)return reply({error:'Sign in again'},401);
