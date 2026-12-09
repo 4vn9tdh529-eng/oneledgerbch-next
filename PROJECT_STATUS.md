@@ -1,5 +1,8 @@
 # OneLedger project status
 
+## Beta 1 Phase 10 local verification — 2026-12-08
+- Verified reconciliation, elimination approval and adjusted group reporting on PostgreSQL 17 restores of the previous Beta database. Corrected exact-source lineage validation and added a regression. All 108 backend tests passed with zero failures or skips, along with TypeScript, the production build and desktop Chrome. All 38,917 original synthetic ledger rows were preserved. The [Phase 10 rehearsal](PHASE10_PLAN.md#consolidated-local-rehearsal-on-december-8-2026) records the backup, workbook and rollback results and the Safari limitation.
+
 ## Beta 1 Phase 10 source candidate — 2026-12-08
 - Third increment adds independently reviewed group elimination journals, reciprocal movement suggestions, manual noncash adjustment and reversal workflows, and before/after approved adjustment group worksheets with exports and drill-down. Corrects prior TypeScript reconciliation route typing. See PHASE10_PLAN.md for precise supported scope and test gates. Group reporting remains provisional: no ownership schedule, acquisition/NCI data, automatic internal cash-flow adjustments or certification. No live SQL or intentional deployment performed. Git integration may trigger preview builds; previous preview errors did not replace Alpha 2.
 - Await combined local verification of the second and third increments; no new test passes claimed. Fresh live backup required before any live migration.

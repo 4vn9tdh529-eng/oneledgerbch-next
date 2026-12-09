@@ -49,11 +49,23 @@ END $$;
 
 CREATE FUNCTION oneledger_draft_private.elimination_source_eligible(p_record integer)
 RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $$
- SELECT EXISTS(SELECT 1 FROM public.transactions t WHERE t.record_id=p_record AND (
-  (t.batch_origin='journal' AND EXISTS(SELECT 1 FROM oneledger_draft_private.drafts d JOIN public.journal_batches b ON b.batch_id=d.batch_id
-    WHERE d.batch_id=t.batch_number AND d.entity_id=t.subsidiary_id AND b.status='posted' AND b.deleted_at IS NULL))
-  OR (t.batch_origin='import' AND EXISTS(SELECT 1 FROM oneledger_import_private.groups g JOIN public.import_batches b USING(batch_id)
-    WHERE g.batch_id=t.batch_number AND b.subsidiary_id=t.subsidiary_id AND g.transaction_id=t.transaction_id AND g.status='posted'))));
+ SELECT EXISTS(
+  SELECT 1 FROM public.transactions t
+  JOIN public.ledger_links k ON k.transaction_record_id=t.record_id
+   AND k.source_type=t.batch_origin AND k.source_batch_id=t.batch_number
+  WHERE t.record_id=p_record AND (
+   (t.batch_origin='journal' AND EXISTS(
+    SELECT 1 FROM oneledger_draft_private.drafts d
+    JOIN public.journal_batches b ON b.batch_id=d.batch_id
+    JOIN public.journal_lines l ON l.batch_id=b.batch_id AND l.line_id=k.line_id
+    WHERE d.batch_id=t.batch_number AND d.entity_id=t.subsidiary_id AND l.subsidiary_id=t.subsidiary_id
+     AND t.transaction_id='J-'||b.batch_id||'-'||l.line_id AND b.status='posted' AND b.deleted_at IS NULL))
+   OR (t.batch_origin='import' AND EXISTS(
+    SELECT 1 FROM oneledger_import_private.groups g
+    JOIN public.import_batches b USING(batch_id)
+    JOIN public.import_lines l ON l.batch_id=b.batch_id AND l.line_id=k.line_id AND l.transaction_id=g.transaction_id
+    WHERE g.batch_id=t.batch_number AND b.subsidiary_id=t.subsidiary_id
+     AND g.transaction_id=t.transaction_id AND g.status='posted'))));
 $$;
 
 -- Validate two exact reciprocal *movements* in the same posted month, not merely equal balances.
@@ -190,7 +202,14 @@ BEGIN
  IF p_decision='approved' THEN
   PERFORM oneledger_draft_private.elimination_writer(p_actor,j.period);
   IF j.kind='match' THEN checked:=oneledger_draft_private.elimination_match_lines(j.period,j.receivable_id,j.payable_id);
-  ELSIF j.kind='manual' THEN checked:=oneledger_draft_private.elimination_manual_lines(j.request->'payload'->'lines');
+  ELSIF j.kind='manual' THEN
+   IF EXISTS(SELECT 1 FROM unnest(j.source_ids) AS s(record_id)
+     WHERE NOT EXISTS(SELECT 1 FROM public.transactions t WHERE t.record_id=s.record_id
+       AND t.subsidiary_id ~ '^(992580|5090(0[1-9]|[1-4][0-9]|50))$'
+       AND t.posting_month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$' AND t.posting_month<=j.period
+       AND oneledger_draft_private.elimination_source_eligible(t.record_id)))
+   THEN RAISE EXCEPTION 'Source or account changed; reject and resubmit' USING ERRCODE='OL409'; END IF;
+   checked:=oneledger_draft_private.elimination_manual_lines(j.request->'payload'->'lines');
   ELSE checked:=j.lines; END IF;
   IF checked IS DISTINCT FROM j.lines THEN RAISE EXCEPTION 'Source or account changed; reject and resubmit' USING ERRCODE='OL409'; END IF;
  END IF;
