@@ -63,7 +63,7 @@ export default function JournalClient({username,catalog,initialEntity,initialKey
   return <>
     <div className="heading-line"><div><div className="eyebrow">ACCOUNTING / GENERAL JOURNAL</div><h1>{initialKey?'Edit Journal Entry':'New Journal Entry'}</h1>
       <p className="muted">Authorized entity accounts · {catalog.mode==='corporate'?'Corporate chart':'Local ERP chart'}</p></div>
-      <span className="pill">DRAFT WORKSPACE</span></div>
+      </div>
     <div className="warning"><strong>Draft workflow.</strong> Account selection uses approved reference data. Save the draft before posting, and save again after editing. Post directly here; transactions requiring review are held outside the ledger.</div>
     <div className="panel"><label htmlFor="journal-entity"><strong>Posting entity</strong></label>{' '}
       <select id="journal-entity" value={selected?.entity_id ?? ''} disabled={!!initialKey||catalog.entities.length<=1}
@@ -243,7 +243,7 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly,initialKey}:{us
     if(partner&&(!/^(?:992580|5090(?:0[1-9]|[1-4][0-9]|50))$/.test(partner)||partner===entity)){
       setMessage('Enter a valid different counterparty entity or leave blank.');return;
     }
-    if(!window.confirm('Request posting of saved draft #'+current.batch_id+'? Valid entries post immediately; exceptions are held for independent review.'))return;
+    
     if(!startBusy())return;
     try{
       // No implicit save: the backend receives the existing saved revision.
@@ -332,7 +332,7 @@ function Worksheet({username,entity,catalogKey,accounts,readOnly,initialKey}:{us
       <button disabled={!editable||!current||returnedUnsaved||!draftAvailable} className="btn danger" onClick={()=>{void discardPersistent();}}><Trash2 size={16}/> Discard Saved Draft</button>
       <span className="grow"/>
       <button disabled={!editable||!draftAvailable} className="btn" onClick={()=>{void savePersistent();}}><Save size={16}/> {initialKey?"Save Changes":"Save Draft"}</button>
-      <button disabled={!editable||!draftAvailable||!savedAndUnchanged} className="btn primary" onClick={()=>{void postPersistent();}}>{busy?'Working…':'Request Posting'}</button></div>
+      <button disabled={!editable||!draftAvailable||!savedAndUnchanged} className="btn primary" onClick={()=>{void postPersistent();}}>{busy?'Working…':'Post'}</button></div>
     {!readOnly&&!savedAndUnchanged&&<p className="muted">Save the current worksheet as a database draft before posting.</p>}
     {message&&<p className="feedback" role="status">{message}</p>}
     </div></>;
